@@ -16,7 +16,9 @@ const lib = (path, name) => `/* ${name} — Apache License 2.0 (bundled, unmodif
 let html = readFileSync(join(here, "app.html"), "utf8");
 html = html.replace("/*__HLS__*/", () => lib(hlsPath, "hls.js 1.5.20 light, © Dailymotion"))
            .replace("/*__MPEGTS__*/", () => lib(mpegtsPath, "mpegts.js 1.7.3, © xqq / bilibili"))
-           .replace("/*__STATIONS__*/", () => safe(JSON.stringify(stations)));
+           .replace("/*__STATIONS__*/", () => safe(JSON.stringify(stations)))
+           .replace("/*__DJPRO__*/", () => safe(readFileSync(join(here, "dj-pro.js"), "utf8")));
+if (html.includes("/*__DJPRO__*/")) throw new Error("DJ Pro not inlined");
 writeFileSync(join(here, "AudioVerse.html"), html);
 // Static site for Cloudflare Workers (wrangler.jsonc at the repo root serves web/public only).
 mkdirSync(join(here, "public"), { recursive: true });

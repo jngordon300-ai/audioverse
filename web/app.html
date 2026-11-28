@@ -8,7 +8,7 @@
   One file, no server, no accounts, no trackers. Scripts are all inline (no CDN).
   Network use: only the stations, playlists and YouTube embeds you choose to play.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src * blob: data:; connect-src * blob: data:; worker-src blob:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src * blob: data:; connect-src * blob: data:; worker-src blob:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>AudioVerse · Transmission</title>
 <style>
@@ -50,6 +50,40 @@ video{width:100%;max-height:60vh;background:#000;border-radius:12px}iframe{width
 .modal>div{background:var(--s);border:1px solid var(--l);border-radius:16px;padding:18px;width:min(560px,92vw);max-height:84vh;display:flex;flex-direction:column}
 .modal .list{overflow:auto}
 @media (max-width:760px){#app{grid-template-columns:1fr}nav{grid-row:auto;flex-direction:row;overflow:auto;padding:8px}nav h1,nav .foot{display:none}footer{grid-column:1;flex-wrap:wrap}.decks{grid-template-columns:1fr}}
+/* DJ Pro */
+main.djmode{padding:8px 10px}
+.djx{display:flex;flex-direction:column;gap:6px;min-height:calc(100vh - 90px);--p2:#121418}
+.djtop{display:flex;gap:8px;align-items:center}.djtop button{padding:4px 10px;font-size:12px}.djmsg{color:var(--w);font-size:12px;text-align:center}
+.djx button{padding:4px 8px;font-size:12px;font-weight:600;border-radius:7px}.djx button.on{border-color:var(--a);color:var(--a);background:#F5A52422}
+.warnb{border-color:var(--w)!important;color:var(--w)!important}
+.wave{width:100%;height:56px;border:1px solid var(--l);border-radius:8px;cursor:ew-resize;touch-action:none}
+.djmain{display:grid;grid-template-columns:1fr minmax(300px,.95fr) 1fr;gap:8px}
+.dk{background:var(--s);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.dkh{display:flex;gap:8px;align-items:center}.dkh .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dkh .d{color:var(--m);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bpmb{text-align:right}.bpmb b{display:block;color:var(--c);font-size:20px;font-variant-numeric:tabular-nums}.bpmb span{color:var(--m);font-size:11px;font-variant-numeric:tabular-nums}
+.ov{width:100%;height:22px;border-radius:4px;cursor:pointer;touch-action:none}
+.dkm{display:flex;gap:8px;align-items:center;height:210px}.dk.b .dkm{flex-direction:row-reverse}
+.tr{display:flex;flex-direction:column;gap:8px;width:64px}.tr button{height:38px;border-radius:19px;border:1.5px solid var(--c);color:var(--c);background:var(--p2)}
+.tr .cuek{border-color:var(--a);color:var(--a)}.tr .playk{border-color:#7BD88F;color:#7BD88F;font-size:15px}.tr .playk.on{background:#7BD88F33}
+.plw{flex:1;height:100%;position:relative;display:flex;justify-content:center}.plat{height:100%;aspect-ratio:1;max-width:100%;cursor:grab;touch-action:none}.plat:active{cursor:grabbing}
+.vin{position:absolute;top:0;right:0}.dk.b .vin{right:auto;left:0}
+.tp{display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;width:40px;font-size:11px;color:var(--m)}
+input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accent-color:var(--c,var(--a))}
+.cues{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}.cues button{border-color:color-mix(in srgb,var(--k) 60%,transparent);color:var(--m);background:var(--p2);height:30px}
+.cues button.set{background:var(--k);color:#000}
+.loops{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr 1.6fr;gap:4px}.loops button.on{border-color:#7BD88F;color:#7BD88F;background:#7BD88F22}
+.mx{background:var(--s);border:1px solid var(--l);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px}
+.mxs{display:grid;grid-template-columns:1fr 44px 44px 1fr;gap:6px;flex:1}
+.strip{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:2px}.kn{display:flex;flex-direction:column;align-items:center;font-size:9px;color:var(--m)}
+.knob{width:38px;height:38px;cursor:ns-resize;touch-action:none}
+.ch{display:flex;gap:3px;justify-content:center}.meter{width:6px;height:100%;border-radius:2px}.ch input.vr{--c:var(--t)}
+.xf{display:flex;gap:8px;align-items:center}.fx{display:grid;grid-template-columns:1fr 1fr .7fr 1fr;gap:4px}
+.djbot{display:grid;grid-template-columns:1fr 340px;gap:8px;flex:1;min-height:220px}
+.brw,.smp{background:var(--s);border:1px solid var(--l);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;min-height:0}
+.brw .list{flex:1;overflow:auto;max-height:34vh;margin:0}.brw .item{padding:4px 6px}.ldb{min-width:32px}
+.pads{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:1}.pads button{border:1.5px solid var(--k);color:var(--k);background:color-mix(in srgb,var(--k) 14%,transparent);font-size:13px;min-height:54px}
+.pads button:active{background:color-mix(in srgb,var(--k) 40%,transparent)}
+@media (max-width:1100px){.djmain{grid-template-columns:1fr 1fr}.mx{grid-column:1/3;order:3}.djbot{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -61,7 +95,7 @@ video{width:100%;max-height:60vh;background:#000;border-radius:12px}iframe{width
     <button data-tab="tv">TV</button>
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
-    <div class="foot">Browser edition · v0.13<br>Runs locally. Nothing is uploaded.</div>
+    <div class="foot">Browser edition · v0.14<br>Runs locally. Nothing is uploaded.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -151,7 +185,7 @@ const S = {
   queue: [], qi: -1,
   // IPTV links are session-only (Council U29): nothing with a login is ever written to browser storage.
   tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0 },
-  dj: { fader: 0, curve: "power", fadeSec: 8, fading: false },
+  dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0 },
   watch: { yt: null, video: null }
 };
 try { localStorage.removeItem("av.tv.sources"); } catch {} // wipe links saved by older versions' "Remember"
@@ -296,7 +330,7 @@ function pauseOthers(who){
   if (who !== "main") audio.pause();
   if (who !== "tv") { const v = $("#tvVideo"); v && v.pause(); }
   if (who !== "watch") { const v = $("#watchVideo"); v && v.pause(); if (S.watch.yt) { S.watch.yt = null; } }
-  if (who !== "dj") DJ.decks.forEach(d => d.el.pause());
+  if (who !== "dj") DJ.pauseAll();
 }
 document.addEventListener("keydown", e => {
   if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); $("#bPlay").click(); }
@@ -411,46 +445,7 @@ function tvAddText(name, text){
   const src = { id: "u" + Date.now(), name: (name || "Pasted list").slice(0, 30), text }; S.tv.sources.push(src); tvSelect(src.id);
 }
 
-// ---------------- DJ ----------------
-const DJ = {
-  decks: [0, 1].map(n => { const el = new Audio(); el.preservesPitch = true; el.preload = "auto"; return { n, el, item: null, trim: 1, tempo: 1, url: null }; }),
-  gains(x, c){ x = Math.min(1, Math.max(0, x)); if (c === "linear") return [1 - x, x]; if (c === "cut") return [x < .95 ? 1 : 0, x > .05 ? 1 : 0]; return [Math.cos(x * Math.PI / 2), Math.sin(x * Math.PI / 2)]; },
-  apply(){ const [a, b] = this.gains(S.dj.fader, S.dj.curve); const ce = S.dj.curve === "cut" ? .45 : S.dj.curve === "power" ? .63 : .89; // headroom like the app's limiter ceilings
-    this.decks[0].el.volume = Math.min(1, a * this.decks[0].trim * ce); this.decks[1].el.volume = Math.min(1, b * this.decks[1].trim * ce); },
-  load(n, it){ const d = this.decks[n]; if (d.url) URL.revokeObjectURL(d.url); d.url = null;
-    d.item = it; d.el.src = it.kind === "station" ? it.url : (d.url = URL.createObjectURL(it.song.file)); d.el.playbackRate = d.tempo; this.apply(); render(); },
-  toggle(n){ const d = this.decks[n]; if (!d.item) return; if (d.el.paused) { pauseOthers("dj"); d.el.play().catch(() => {}); } else d.el.pause(); },
-  fade(to){ const target = to ? 1 : 0, from = S.dj.fader, dur = S.dj.fadeSec * 1000, t0 = performance.now(); const d = this.decks[to];
-    if (d.item && d.el.paused) { pauseOthers("dj"); d.el.play().catch(() => {}); } S.dj.fading = true; cancelAnimationFrame(this.raf);
-    const tick = now => { const t = Math.min(1, (now - t0) / dur), e = t * t * (3 - 2 * t); S.dj.fader = from + (target - from) * e; this.apply(); syncDj();
-      if (t < 1) this.raf = requestAnimationFrame(tick); else { S.dj.fading = false; this.decks[1 - to].el.pause(); render(); } };
-    this.raf = requestAnimationFrame(tick); }
-};
-DJ.decks.forEach(d => ["play", "pause", "loadedmetadata"].forEach(ev => d.el.addEventListener(ev, render)));
-setInterval(() => { if (S.tab === "dj") syncDj(); }, 250);
-function syncDj(){
-  DJ.decks.forEach(d => { const p = $(`#dpos${d.n}`); if (!p) return; const live = !isFinite(d.el.duration);
-    p.textContent = live ? (d.item ? "● LIVE" : "") : `${fmt(d.el.currentTime)} · −${fmt(d.el.duration - d.el.currentTime)}`;
-    const sk = $(`#dseek${d.n}`); if (sk && !live && document.activeElement !== sk) sk.value = d.el.currentTime / d.el.duration * 1000 || 0; });
-  const f = $("#fader"); if (f && document.activeElement !== f) f.value = S.dj.fader * 1000;
-  const g = $("#gains"); if (g) { const [a, b] = DJ.gains(S.dj.fader, S.dj.curve); g.textContent = `A ${Math.round(a * 100)}% · B ${Math.round(b * 100)}%`; }
-}
-function pickForDeck(n){
-  S.pickDeck = n; S.pickSrc = S.pickSrc || "songs"; S.pickQ = "";
-  renderPicker();
-}
-function renderPicker(){
-  const q = (S.pickQ || "").toLowerCase();
-  const items = (S.pickSrc === "songs" ? S.songs.map(songItem) : S.pickSrc === "lists" ? S.playlists.flatMap(p => p.items.map(resolve)).filter(Boolean) : stations.filter(s => s.type === "audio").map(stationItem))
-    .filter(it => !q || (it.title + " " + it.sub).toLowerCase().includes(q)).slice(0, 500);
-  modal(`<h3>Load deck ${S.pickDeck ? "B" : "A"}</h3>
-    <div class="chips">${[["songs", "Songs"], ["lists", "Playlists"], ["radio", "Radio"]].map(([k, l]) => `<span class="chip ${S.pickSrc === k ? "on" : ""}" data-act="picksrc" data-k="${k}">${l}</span>`).join("")}</div>
-    <input type="search" id="pickQ" placeholder="Search" value="${esc(S.pickQ)}">
-    <div class="list">${items.map((it, i) => `<div class="item" data-act="pick" data-i="${i}"><div class="grow"><div class="t">${esc(it.title)}</div><div class="d">${esc(it.sub)}</div></div>${it.live ? '<span class="badge">LIVE</span>' : ""}</div>`).join("") || '<div class="mut">Nothing here. Add a music folder in Library first.</div>'}</div>
-    <div class="row" style="margin-top:8px"><button data-act="close">Close</button></div>`);
-  S.pickItems = items;
-  const qi = $("#pickQ"); qi.oninput = () => { S.pickQ = qi.value; renderPicker(); $("#pickQ").focus(); $("#pickQ").setSelectionRange(9e3, 9e3); };
-}
+/*__DJPRO__*/
 
 // ---------------- modal ----------------
 function modal(html){ $("#modal").innerHTML = html ? `<div class="modal"><div>${html}</div></div>` : ""; }
@@ -471,8 +466,9 @@ function render(){
     else { const f = document.createElement("iframe"); f.id = "ytFrame"; f.dataset.src = slotY.dataset.src; f.src = slotY.dataset.src;
       f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin"; slotY.replaceWith(f); }
   }
+  const slotD = $("#djSlot"); if (slotD) { slotD.replaceWith(DJX.root()); DJX.refresh(); }
+  m.classList.toggle("djmode", S.tab === "dj");
   m.scrollTop = keepScroll;
-  if (S.tab === "dj") syncDj();
 }
 const itemRow = (it, i, act, on) => `<div class="item ${on ? "on" : ""}" data-act="${act}" data-i="${i}"><div class="grow"><div class="t">${esc(it.title)}</div><div class="d">${esc(it.sub)}</div></div>
   ${it.live ? '<span class="badge">LIVE</span>' : ""}<button class="icon" data-act="fav" data-i="${i}" title="Favorite">${inList(1, it.key) ? "♥" : "♡"}</button><button class="icon" data-act="add" data-i="${i}" title="Add to playlist">+</button></div>`;
@@ -540,28 +536,7 @@ const VIEWS = {
         <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
         <div class="list">${vis.slice(0, 3000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>` : ""}`;
   },
-  dj(){
-    const deck = d => { const it = d.item, live = it?.live, playing = !d.el.paused;
-      return `<div class="deck ${playing ? "play" : ""}"><h3>DECK ${d.n ? "B" : "A"}</h3>
-        <div class="t" style="font-weight:600;margin-top:4px">${esc(it?.title || "Empty")}</div><div class="mut" style="font-size:12px">${esc(it?.sub || "Load a song or station")}</div>
-        <div class="mut" style="font-size:12px;margin-top:6px" id="dpos${d.n}"></div>
-        ${live || !it ? "" : `<input type="range" id="dseek${d.n}" data-deck="${d.n}" min="0" max="1000" value="0">`}
-        <div class="row" style="margin:8px 0"><button class="pri grow" data-act="dplay" data-n="${d.n}" ${it ? "" : "disabled"}>${playing ? "Pause" : "Play"}</button>
-          <button data-act="dload" data-n="${d.n}">Load</button>${live || !it ? "" : `<button data-act="dcue" data-n="${d.n}">Cue</button><button data-act="dnudge" data-n="${d.n}" data-v="-5">−5s</button><button data-act="dnudge" data-n="${d.n}" data-v="5">+5s</button>`}</div>
-        ${live ? "" : `<div class="mut" style="font-size:12px">Tempo ${d.tempo === 1 ? "0%" : ((d.tempo - 1) * 100).toFixed(1) + "%"} ${d.tempo !== 1 ? `<button class="link" data-act="dtempo0" data-n="${d.n}">reset</button>` : ""}</div>
-          <input type="range" id="dtempo${d.n}" data-deck="${d.n}" min="920" max="1080" step="5" value="${Math.round(d.tempo * 1000)}">`}
-        <div class="mut" style="font-size:12px">Level ${Math.round(d.trim * 100)}%</div><input type="range" id="dtrim${d.n}" data-deck="${d.n}" min="0" max="100" value="${Math.round(d.trim * 100)}"></div>`; };
-    return `<h2>DJ</h2><div class="sub">Two decks and a crossfader. Songs from your folders, or live stations.</div>
-      <div class="decks">${deck(DJ.decks[0])}${deck(DJ.decks[1])}</div>
-      <div class="card"><div class="row"><b class="grow">Crossfader</b><span class="mut" id="gains"></span></div>
-        <div class="row"><b class="amber">A</b><input type="range" id="fader" min="0" max="1000" value="${S.dj.fader * 1000}" class="grow"><b class="amber">B</b></div>
-        <div class="row" style="margin-top:8px"><button class="grow" data-act="fade" data-n="0">← Fade to A</button><button class="grow" data-act="fade" data-n="1">Fade to B →</button></div>
-        <div class="mut" style="font-size:12px;margin-top:8px">${S.dj.fading ? "Blending…" : "Fade time"}</div>
-        <div class="chips">${[4, 8, 16, 32].map(s => `<span class="chip ${S.dj.fadeSec === s ? "on" : ""}" data-act="fadesec" data-k="${s}">${s}s</span>`).join("")}</div>
-        <div class="mut" style="font-size:12px">Curve</div>
-        <div class="chips">${[["power", "Smooth blend"], ["linear", "Linear"], ["cut", "Scratch cut"]].map(([k, l]) => `<span class="chip ${S.dj.curve === k ? "on" : ""}" data-act="curve" data-k="${k}">${l}</span>`).join("")}</div></div>
-      <div class="mut" style="font-size:12px">Tip: load the next song on the idle deck, press Play, then Fade. The deck that fades out stops by itself.</div>`;
-  },
+  dj(){ return `<div id="djSlot"></div>`; },
   watch(){
     const tv = stations.filter(s => s.type === "tv" && s.ytChannel), more = stations.filter(s => WATCH_CATS.has(s.cat) && s.type !== "tv");
     const yt = tv.find(s => s.ytChannel === S.watch.yt);
@@ -637,16 +612,6 @@ document.addEventListener("click", e => {
         if (!lists.length && !chans.length) { $("#tvAddErr").textContent = "No links found"; break; } }
       modal(""); break; }
     case "tvfile": $("#m3uInput").click(); break;
-    case "dplay": DJ.toggle(n); break;
-    case "dload": pickForDeck(n); break;
-    case "dcue": DJ.decks[n].el.pause(); DJ.decks[n].el.currentTime = 0; break;
-    case "dnudge": DJ.decks[n].el.currentTime = Math.max(0, DJ.decks[n].el.currentTime + +el.dataset.v); break;
-    case "dtempo0": DJ.decks[n].tempo = 1; DJ.decks[n].el.playbackRate = 1; render(); break;
-    case "fade": DJ.fade(n); break;
-    case "fadesec": S.dj.fadeSec = +k; render(); break;
-    case "curve": S.dj.curve = k; DJ.apply(); render(); break;
-    case "picksrc": S.pickSrc = k; renderPicker(); break;
-    case "pick": DJ.load(S.pickDeck, S.pickItems[i]); modal(""); break;
     case "yt": pauseOthers("watch"); S.watch.yt = stations.filter(s => s.type === "tv" && s.ytChannel)[i].ytChannel; render(); break;
     case "ytopen": openExternal(stations.find(s => s.ytChannel === S.watch.yt)?.url); break;
     case "ytclose": S.watch.yt = null; render(); break;
@@ -660,12 +625,7 @@ document.addEventListener("input", e => {
   if (id === "libQ") { S.lib.q = t.value; refocus(id); }
   else if (id === "radioQ") { S.radio.q = t.value; refocus(id); }
   else if (id === "tvQ") { S.tv.q = t.value; refocus(id); }
-  else if (id === "fader") { cancelAnimationFrame(DJ.raf); S.dj.fading = false; let x = t.value / 1000; if (Math.abs(x - .5) < .025) x = .5; S.dj.fader = x; DJ.apply(); syncDj(); }
-  else if (id.startsWith("dtempo")) { const d = DJ.decks[+t.dataset.deck]; d.tempo = Math.round(t.value / 5) * 5 / 1000; d.el.playbackRate = d.tempo; }
-  else if (id.startsWith("dtrim")) { DJ.decks[+t.dataset.deck].trim = t.value / 100; DJ.apply(); }
-  else if (id.startsWith("dseek")) { const d = DJ.decks[+t.dataset.deck]; if (isFinite(d.el.duration)) d.el.currentTime = t.value / 1000 * d.el.duration; }
 });
-document.addEventListener("change", e => { if (/^dtempo|^dtrim/.test(e.target.id)) render(); });
 function refocus(id){ render(); const el = $("#" + id); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
 let vidUrl = null;
 function playVideo(file){ pauseOthers("watch"); S.watch.video = { name: file.name }; render(); const v = $("#watchVideo"); if (vidUrl) URL.revokeObjectURL(vidUrl); v.src = vidUrl = URL.createObjectURL(file); v.play().catch(() => {}); }

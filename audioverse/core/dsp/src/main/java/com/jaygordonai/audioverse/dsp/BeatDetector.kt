@@ -47,20 +47,31 @@ object BeatDetector {
         while (bpm < minBpm) bpm *= 2f
         while (bpm >= maxBpm) bpm /= 2f
 
-        // Phase: offset (in frames) within one beat that collects the most onset energy.
-        val period = 60f * fps / bpm
-        val steps = period.toInt().coerceAtLeast(1)
-        var bestOff = 0; var bestSum = -1.0
-        for (off in 0 until steps) {
-            var s = 0.0; var t = off.toFloat()
-            while (t < e.size) { s += e[t.toInt()]; t += period }
-            if (s > bestSum) { bestSum = s; bestOff = off }
+        // Fine-tune tempo and phase together: the grid that lands on the most onset energy per beat
+        // (stops a ±0.3 BPM error from drifting the grid over a whole track).
+        // Also try the related tempos a strong offbeat can fool the first pass into (3/2, 4/3 …).
+        fun fold(x0: Float): Float { var x = x0; while (x < minBpm) x *= 2f; while (x >= maxBpm) x /= 2f; return x }
+        val cands = listOf(1f, 2f / 3f, 1.5f, 0.75f, 4f / 3f).map { Math.round(fold(bpm * it) * 50) / 50f }.distinct()
+        var bestOff = 0; var bestMean = -1.0; var bestBpm = bpm; var steps = 1
+        for (base in cands) {
+        var c = base - 0.6f
+        while (c <= base + 0.6001f) {
+            val period = 60f * fps / c
+            val st = period.toInt().coerceAtLeast(1)
+            for (off in 0 until st) {
+                var s = 0.0; var k = 0; var t = off.toFloat()
+                while (t < e.size - 0.5f) { s += e[Math.round(t).coerceAtMost(e.size - 1)]; k++; t += period }
+                val m = s / k.coerceAtLeast(1)
+                if (m > bestMean) { bestMean = m; bestOff = off; bestBpm = c; steps = st }
+            }
+            c += 0.02f
+        }
         }
         // Confidence: how much more onset energy sits on the beat grid than a uniform spread would give.
         val total = e.sum().toDouble().coerceAtLeast(1e-9)
-        val ratio = bestSum / (total / steps)
+        val ratio = bestMean / (total / e.size)
         val confidence = (((ratio - 1.0) / (steps - 1).coerceAtLeast(1)) * 4.0).toFloat().coerceIn(0f, 1f)
-        return BeatInfo(Math.round(bpm * 10) / 10f, (bestOff * 1000L) / fps, confidence)
+        return BeatInfo(Math.round(bestBpm * 100) / 100f, (bestOff * 1000L) / fps, confidence)
     }
 
     /** Beat-phase offset (ms, shortest way) that would line deck B's beats up with deck A's. */
