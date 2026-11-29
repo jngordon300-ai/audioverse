@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.14.2-alpha
+## Current build: v0.15.0-alpha
+
+v0.15: **Studio** tab, a one-person podcast desk. Mic (phone, or a USB mic / interface when plugged in) through voice processing: rumble filter, noise gate, compressor, warmth and presence, limiter, with presets Natural / Broadcast / Radio voice. A music bed from your phone songs that ducks under your voice, 8 sound pads (built-in, or your own clips up to 30 s, loaded from a file or recorded from the mic), channel faders with meters and mutes, EAR (hear yourself, headphones only), and REC: the whole mix to an .m4a in Recordings/AudioVerse Studio. **Ask Claude: what song is this?** on Now Playing, Radio and Studio: names what AudioVerse is playing (tags or the station's title) or hands off to Shazam / Google for music around you, then opens Claude with the question typed in for you to send. Transmission TV now starts with ★ My Favorites (157 picks, v0.14.3).
+
+### v0.14.2-alpha
 
 v0.14: **DJ Pro**, a landscape, VirtualDJ-style layout. Scrolling waveforms for both decks (bass in blue, beat grid, cue and loop markers); Deck A | Mixer | Deck B. Each deck: BPM detected on the phone, vinyl jog platter (VINYL on: grab the record to scratch forward and back or rewind, let go to carry on; VINYL off: scrub / bend), tempo fader ±8 %, SYNC (tempo up to ±16 % incl. double / half time, then beat alignment), CUE / PLAY, 8 hot cues saved per track, loop IN / OUT and 1-2-4-8 beat loops. Mixer: GAIN, HIGH / MID / LOW (kill to −26 dB), FILTER (low-pass left, high-pass right), ECHO (dotted 1/8 at the deck's tempo), channel faders with meters, crossfader with curves and timed fades. Browser (songs, playlists, radio, search, load to A or B) and an 8-pad sampler slide up from the bottom. Waveforms and BPM cover phone, USB and SD files; streams and home-server tracks play without them.
 

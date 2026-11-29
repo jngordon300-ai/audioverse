@@ -55,6 +55,8 @@ fun RadioScreen(s: PlayerUi, vm: PlayerViewModel) {
             }
             TextButton(onClick = { vm.shuffleRadio(view) }, enabled = view.any { it.playable }) { Text("Shuffle", color = AV.Amber) }
         }
+        Spacer(Modifier.height(6.dp))
+        SongIdButton(s, compact = true)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = query, onValueChange = { query = it.take(60) }, singleLine = true,

@@ -86,7 +86,8 @@ fun AudioVerseApp(
     gateVm: () -> GateViewModel,
     videoVm: () -> VideoEditorViewModel,
     iptvVm: () -> com.jaygordonai.audioverse.app.iptv.IptvViewModel,
-    djVm: () -> com.jaygordonai.audioverse.app.dj.DjViewModel
+    djVm: () -> com.jaygordonai.audioverse.app.dj.DjViewModel,
+    studioVm: () -> com.jaygordonai.audioverse.app.studio.StudioViewModel
 ) {
     val s by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -110,13 +111,14 @@ fun AudioVerseApp(
                     Screen.RADIO -> RadioScreen(s, vm)
                     Screen.NOW_PLAYING -> NowPlayingScreen(s, vm)
                     Screen.DJ -> DjScreen(s, djVm(), onImmersive = { immersive = it }, onExit = { vm.show(Screen.LIBRARY) })
+                    Screen.STUDIO -> StudioScreen(s, studioVm())
                     Screen.VIDEO -> VideoHub(s, videoVm(), iptvVm(), onImmersive = { immersive = it }, onModeHandled = vm::consumeVideoModeRequest, onAddFolder = vm::addFolder)
                     Screen.SOUND -> SoundScreen(s, vm)
                     Screen.DIAGNOSTICS -> ValuesTheme { GateScreen(gateVm()) }
                 }
             }
             if (!immersive) {
-                if (s.screen != Screen.NOW_PLAYING && s.screen != Screen.VIDEO && s.screen != Screen.DJ && s.nowPlaying != null) MiniPlayer(s, vm)
+                if (s.screen != Screen.NOW_PLAYING && s.screen != Screen.VIDEO && s.screen != Screen.DJ && s.screen != Screen.STUDIO && s.nowPlaying != null) MiniPlayer(s, vm)
                 BottomNav(s.screen, vm::show)
             }
         }
@@ -453,6 +455,7 @@ private fun NowPlayingScreen(s: PlayerUi, vm: PlayerViewModel) {
             TextButton(onClick = { vm.askAddToPlaylist(t) }) { Text("+ Playlist", color = AV.Amber) }
             TextButton(onClick = { searching = true }) { Text("Search", color = AV.Amber) }
         }
+        SongIdButton(s, compact = true)
         if (t == null) TextButton(onClick = { searching = true }) { Text("Search your music", color = AV.Amber) }
         Spacer(Modifier.height(4.dp))
         if (t?.live == true) {
@@ -567,6 +570,7 @@ private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
             Screen.RADIO to "Radio",
             Screen.NOW_PLAYING to "Playing",
             Screen.DJ to "DJ",
+            Screen.STUDIO to "Studio",
             Screen.VIDEO to "Video",
             Screen.SOUND to "Sound"
         ).forEach { (screen, label) ->

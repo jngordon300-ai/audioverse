@@ -10,11 +10,19 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Music library: audio files only (no photos, video or documents). -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Studio tab only: the mic opens while the Studio is on, after the listener allows it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Runs on phones and on Android TV / Google TV boxes (e.g. Onn 4K): neither a touchscreen nor leanback is required. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- "What song is this?": see whether Shazam is installed, and offer Google's "Search a song". -->
+    <queries>
+        <package android:name="com.shazam.android" />
+        <intent><action android:name="com.google.android.googlequicksearchbox.MUSIC_SEARCH" /></intent>
+    </queries>
 
     <application
         android:label="@string/app_name"
