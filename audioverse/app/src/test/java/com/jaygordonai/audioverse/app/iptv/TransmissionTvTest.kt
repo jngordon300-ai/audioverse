@@ -49,4 +49,22 @@ class TransmissionTvTest {
         assertEquals("CBS News Philadelphia", TransmissionTv.cleanName("CBS News Philadelphia (720p)"))
         assertEquals("TVJ (720p) [Not 24/7]", TransmissionTv.cleanName("TVJ (720p) [Not 24/7]"))
     }
+
+    @Test fun favoritesComeFirstInListOrderAndStayInTheirGroup() {
+        val plex = TransmissionTv.fastLists[2]
+        val lineup = TransmissionTv.curate(mapOf(
+            plex to listOf(ch("CNN Headlines"), ch("ALLBLK Gems"), ch("Judge Judy")),
+            pluto to listOf(ch("Hard Knocks"))
+        ), favorites = listOf("Judge Judy", "Hard Knocks", "ALLBLK Gems", "Not On Any List"))
+        val favs = lineup.filter { it.group == TransmissionTv.FAVORITES }.map { it.name }
+        assertEquals(listOf("Judge Judy", "Hard Knocks", "ALLBLK Gems"), favs)
+        assertEquals(TransmissionTv.FAVORITES, lineup.first().group)
+        assertTrue(lineup.any { it.name == "ALLBLK Gems" && it.group == "African American" })
+        assertTrue(lineup.any { it.name == "CNN Headlines" && it.group == "News" })
+        assertEquals(lineup.indices.toList(), lineup.map { it.index })
+    }
+
+    @Test fun favoritesFileSkipsCommentsBlanksAndRepeats() {
+        assertEquals(listOf("TMZ", "Nosey"), TransmissionTv.parseFavorites("# mine\n\nTMZ\n  Nosey \ntmz\n"))
+    }
 }

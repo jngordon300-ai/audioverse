@@ -146,12 +146,20 @@ const TX_RULES = [
   ["Caribbean", null, TX_CAR],
   ["Africa", null, TX_AFR]
 ];
+const TX_FAVS = /*__TVFAVS__*/[]; // ★ My Favorites (audioverse/app/src/main/assets/tv_favorites.txt, inlined at build)
+const TX_FAV_SRC = [TX_FASTL[2]].concat(TX_US.filter(u => u !== TX_FASTL[2])); // Plex first
 const TRANSMISSION = { id: "tx", name: "Transmission TV", preset: true, transmission: true };
 async function buildTransmission(){
-  const urls = [...new Set(TX_RULES.flatMap(r => r[2]))];
+  const urls = [...new Set(TX_RULES.flatMap(r => r[2]).concat(TX_FAV_SRC))];
   const lists = {};
   await Promise.all(urls.map(async u => { try { const r = await fetch(u, { credentials: "omit", referrerPolicy: "no-referrer" }); lists[u] = r.ok ? parseM3U(await r.text()) : []; } catch { lists[u] = []; } }));
   const out = [], seenU = new Set(), seenN = new Set();
+  const clean = n => n.replace(/\s*\((?:\d+[pi]|SD|HD)\)\s*$/i, "").trim();
+  if (TX_FAVS.length) { // favorites first, in the listener's order; each also stays in its own group
+    const byName = new Map();
+    for (const u of TX_FAV_SRC) for (const c of lists[u] || []) { const k = clean(c.name).toLowerCase(); if (!byName.has(k)) byName.set(k, c); }
+    for (const f of TX_FAVS) { const c = byName.get(f.toLowerCase()); if (c) out.push({ i: out.length, name: clean(c.name), url: c.url, group: "★ My Favorites" }); }
+  }
   for (const [group, match, srcs] of TX_RULES) for (const u of srcs) for (const c of lists[u] || []) {
     const name = c.name.replace(/\s*\((?:\d+[pi]|SD|HD)\)\s*$/i, "").trim(), key = name.toLowerCase();
     if (seenU.has(c.url) || seenN.has(key)) continue;

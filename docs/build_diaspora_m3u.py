@@ -4,6 +4,7 @@ Builds ~/Media/IPTV/diaspora.m3u: the default "Transmission TV" lineup for Audio
 Mac Mini's Emby Live TV tuner.
 
 Groups (in this order):
+  ★ My Favorites (from audioverse/app/src/main/assets/tv_favorites.txt; each also stays in its group) ·
   Philadelphia · News · Hip-Hop Videos · R&B / Soul Videos · Gospel ·
   African American · Caribbean · Africa
 
@@ -61,6 +62,24 @@ RULES = [
 ]
 
 
+FAVORITES_GROUP = "★ My Favorites"
+FAVORITES_FILE = Path(__file__).resolve().parent.parent / "audioverse/app/src/main/assets/tv_favorites.txt"
+FAVORITE_SOURCES = [FAST.format("plex_us")] + [u for u in US_LISTS if u != FAST.format("plex_us")]
+
+
+def load_favorites() -> list[str]:
+    """tv_favorites.txt from the repo (one name per line, # comments); empty if missing."""
+    try:
+        lines = FAVORITES_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    seen, out = set(), []
+    for line in (l.strip() for l in lines):
+        if line and not line.startswith("#") and line.lower() not in seen:
+            seen.add(line.lower()); out.append(line)
+    return out
+
+
 def fetch_lines(url: str, cache: dict) -> list[str]:
     if url not in cache:
         try:
@@ -109,6 +128,23 @@ def main() -> None:
     seen_names: set[str] = set()
     counts: dict[str, int] = {}
 
+    # ★ My Favorites first, in the file's order; each also stays in its own group below.
+    favorites = load_favorites()
+    if favorites:
+        by_name: dict = {}
+        for src in FAVORITE_SOURCES:
+            for extinf, extras, url in entries(fetch_lines(src, cache)):
+                by_name.setdefault(channel_name(extinf).lower(), (extinf, extras, url))
+        for fav in favorites:
+            hit = by_name.get(fav.lower())
+            if not hit:
+                continue
+            extinf, extras, url = hit
+            counts[FAVORITES_GROUP] = counts.get(FAVORITES_GROUP, 0) + 1
+            out.append(rewrite_group(extinf, FAVORITES_GROUP))
+            out.extend(extras)
+            out.append(url)
+
     for group, pattern, sources in RULES:
         for src in sources:
             for extinf, extras, url in entries(fetch_lines(src, cache)):
@@ -134,7 +170,8 @@ def main() -> None:
     tmp = OUTPUT_M3U.with_suffix(".tmp")
     tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
     tmp.replace(OUTPUT_M3U)
-    print(f"Wrote {len(seen_urls)} channels to {OUTPUT_M3U}")
+    print(f"Wrote {len(seen_urls) + counts.get(FAVORITES_GROUP, 0)} entries to {OUTPUT_M3U}")
+    print(f"  {FAVORITES_GROUP}: {counts.get(FAVORITES_GROUP, 0)}")
     for group, *_ in RULES:
         print(f"  {group}: {counts.get(group, 0)}")
 

@@ -5,7 +5,8 @@ package com.jaygordonai.audioverse.app.iptv
  * no-login playlists (iptv-org raw stream files + BuddyChewChew's Pluto / Samsung / Plex / Roku
  * lists). Same rules as docs/build_diaspora_m3u.py on the Mac Mini.
  *
- * Groups, in order: Philadelphia · News · Hip-Hop Videos · R&B / Soul Videos · Gospel ·
+ * Groups, in order: ★ My Favorites (assets/tv_favorites.txt, in that file's order; a favorite also
+ * stays in its own group) · Philadelphia · News · Hip-Hop Videos · R&B / Soul Videos · Gospel ·
  * African American · Caribbean · Africa. A channel goes to the first group that claims it, and the
  * same channel from two sources appears once.
  *
@@ -52,7 +53,16 @@ object TransmissionTv {
         Rule("Africa", Match.Everything, africa)
     )
 
-    val groupOrder: List<String> get() = rules.map { it.group }
+    const val FAVORITES = "★ My Favorites"
+
+    /** Favorites come from Plex first, then the other FAST lists, then iptv-org. */
+    val favoriteSources: List<String> get() = listOf(fastLists[2]) + usLists.filter { it != fastLists[2] }
+
+    val groupOrder: List<String> get() = listOf(FAVORITES) + rules.map { it.group }
+
+    /** Reads tv_favorites.txt: one channel name per line; blank lines and # comments skipped. */
+    fun parseFavorites(text: String): List<String> =
+        text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.distinctBy { it.lowercase() }.toList()
 
     private val resolutionTag = Regex("\\s*\\((?:\\d+[pi]|SD|HD)\\)\\s*$", RegexOption.IGNORE_CASE)
 
@@ -63,8 +73,17 @@ object TransmissionTv {
      * Builds the lineup from already-parsed source playlists (pure; unit tested).
      * [bySource] maps each source URL to its channels; missing or failed sources are simply absent.
      */
-    fun curate(bySource: Map<String, List<IptvChannel>>): List<IptvChannel> {
+    fun curate(bySource: Map<String, List<IptvChannel>>, favorites: List<String> = emptyList()): List<IptvChannel> {
         val out = ArrayList<IptvChannel>()
+        // ★ My Favorites first, in the listener's order; each also stays in its own group below.
+        if (favorites.isNotEmpty()) {
+            val byName = HashMap<String, IptvChannel>()
+            for (src in favoriteSources) for (ch in bySource[src].orEmpty()) byName.putIfAbsent(cleanName(ch.name).lowercase(), ch)
+            for (fav in favorites) {
+                val ch = byName[fav.trim().lowercase()] ?: continue
+                out += ch.copy(index = out.size, name = cleanName(ch.name), group = FAVORITES)
+            }
+        }
         val seenUrls = HashSet<String>()
         val seenNames = HashSet<String>()
         for (rule in rules) for (src in rule.sources) for (ch in bySource[src].orEmpty()) {

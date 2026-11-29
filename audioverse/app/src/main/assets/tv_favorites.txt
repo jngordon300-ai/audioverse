@@ -1,0 +1,160 @@
+# Transmission TV · ★ My Favorites (Jamel's picks from the Plex TV US list, 2026-11-28).
+# One channel name per line, exactly as the playlist names it. Order here = order in the group.
+# Used by the Android app, the browser edition (inlined at build) and docs/build_diaspora_m3u.py.
+365BLK [FAST]
+AfroLandTV
+ALLBLK Gems
+BET x Tyler Perry Comedy
+BET x Tyler Perry Drama
+BlackPix
+Bounce XL
+Complex TV
+Ebony TV by Lionsgate
+FilmRise Black TV
+HBCUGO SPORTS
+Maverick Black Cinema
+Nolly Africa HD
+Pam Grier's Soul Flix
+Shades of Black
+SWAC TV
+The Grio
+TRACE Brazuca
+TRACE Latina
+TRACE Urban
+TV One Crime & Justice
+TVOne Stars & Stories
+Wendy Williams
+Wu Tang Collection
+60 Minutes
+BBC News (North America)
+Bloomberg TV
+CBS News 24/7
+CNN Headlines
+NBC News NOW
+Scripps News
+TODAY All Day
+USA TODAY
+VICE
+Yahoo Finance
+Growing Up Hip Hop
+Hip-Hop/R&B
+Non-Stop '90s
+Nothin' But 90s
+Qwest TV
+Smooth Jazz
+Stingray DJAZZ
+Stingray Soul Storm
+XITE 60s & 70s Groove
+XITE 90s Throwback
+XITE Hip-Hop Evolution
+XITE R&B Classic Jams
+XITE R&B Feels
+XITE Rap Game
+XITE Reggae Vibes
+50 Cent Action
+FilmRise Action
+FilmRise Anime
+FilmRise British TV
+FilmRise Classic TV
+FilmRise Comedy
+FilmRise Creators
+FilmRise Drama
+FilmRise Free Movies
+FilmRise Sci-Fi
+Free Movies Plus
+Hi-YAH!
+Lifetime Holiday Movie Favorites
+Lifetime Movies Love & Drama
+Lionsgate Network
+MGM Presents
+MGM Presents: Action
+Miramax Movie Channel
+MOVIESPHERE
+Stories by AMC
+The Asylum
+Are We There Yet?
+BBC Comedy
+CW Forever
+CW Gold
+LOL! Network
+Nip/Tuck
+Scandal
+SNL Vault
+AMC Thrillers
+BritBox Mysteries
+FilmRise Horror
+FilmRise Mysteries
+FilmRise True Crime
+FreeTV Horror
+Horror by ALTER
+Horror Stories
+MGM Presents: Horror
+MHz Mysteries
+Scares by Shudder
+Scream Factory TV
+Screambox TV
+The FBI
+The FBI Files
+The First 48 by A&E
+True Crime Now
+Unsolved Mysteries
+Women Behind Bars
+World's Most Evil Killers
+4UV
+All Reality We TV
+Bachelor Nation
+Cheaters
+Confess by Nosey
+Creator Television
+Four in a Bed
+Judge Faith
+Judge Judy
+Judge Nosey
+Judy Justice
+Love & Marriage
+Love After Lockup We TV
+Love Thy Neighbor
+Nosey
+Paternity Court
+Perform by Lifetime
+TMZ
+World of Love Island
+American Gladiators by MGM
+CW Presents WWE NXT
+DAZN Ringside
+Fight Network
+FOX Sports
+Fubo Sports Network
+GLORY Kickboxing
+Hard Knocks
+HBO Boxing
+MSG SportsZone
+NBC Sports NOW
+NFL Channel
+Sports Illustrated TV
+SportsGrid
+Stadium
+Team USA TV
+TNA Wrestling Channel
+Women's Sports Network
+Yahoo! Sports Network
+Baby Einstein
+BABY SHARK TV
+Brat TV
+Transformers
+Ancient Aliens
+BBC Earth
+BBC Food
+BBC Home & Garden
+BBC Travel
+PBS Food
+PBS Travel
+Property Brothers Channel
+Alien Nation by DUST
+Animation+
+Anime 24/7
+ANIME x HIDIVE
+BBC Sci-Fi
+Continuum
+The Walking Dead Universe
+Z Nation

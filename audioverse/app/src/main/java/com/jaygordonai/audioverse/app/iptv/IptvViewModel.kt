@@ -353,7 +353,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
      * in app cache (public channel links only; no logins involved). Reload rebuilds it.
      */
     private suspend fun loadTransmission(force: Boolean): M3uResult {
-        val cache = java.io.File(ctx.cacheDir, "transmission_tv.m3u")
+        val cache = java.io.File(ctx.cacheDir, "transmission_tv_v2.m3u") // v2: adds ★ My Favorites
         if (!force && cache.exists() && System.currentTimeMillis() - cache.lastModified() < 12 * 3_600_000L) {
             return M3uParser.parse(cache.readText().lineSequence())
         }
@@ -362,7 +362,8 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 async(Dispatchers.IO) { url to (fetchPublic(url)?.let { M3uParser.parse(it.lineSequence()).channels } ?: emptyList()) }
             }.map { it.await() }.toMap()
         }
-        val lineup = TransmissionTv.curate(bySource)
+        val favorites = try { ctx.assets.open("tv_favorites.txt").bufferedReader().use { TransmissionTv.parseFavorites(it.readText()) } } catch (_: Exception) { emptyList() }
+        val lineup = TransmissionTv.curate(bySource, favorites)
         if (lineup.isEmpty()) throw IOException("empty lineup")
         val text = buildString {
             append("#EXTM3U\n")

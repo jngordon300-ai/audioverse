@@ -158,12 +158,20 @@ const TX_RULES = [
   ["Caribbean", null, TX_CAR],
   ["Africa", null, TX_AFR]
 ];
+const TX_FAVS = ["365BLK [FAST]","AfroLandTV","ALLBLK Gems","BET x Tyler Perry Comedy","BET x Tyler Perry Drama","BlackPix","Bounce XL","Complex TV","Ebony TV by Lionsgate","FilmRise Black TV","HBCUGO SPORTS","Maverick Black Cinema","Nolly Africa HD","Pam Grier's Soul Flix","Shades of Black","SWAC TV","The Grio","TRACE Brazuca","TRACE Latina","TRACE Urban","TV One Crime & Justice","TVOne Stars & Stories","Wendy Williams","Wu Tang Collection","60 Minutes","BBC News (North America)","Bloomberg TV","CBS News 24/7","CNN Headlines","NBC News NOW","Scripps News","TODAY All Day","USA TODAY","VICE","Yahoo Finance","Growing Up Hip Hop","Hip-Hop/R&B","Non-Stop '90s","Nothin' But 90s","Qwest TV","Smooth Jazz","Stingray DJAZZ","Stingray Soul Storm","XITE 60s & 70s Groove","XITE 90s Throwback","XITE Hip-Hop Evolution","XITE R&B Classic Jams","XITE R&B Feels","XITE Rap Game","XITE Reggae Vibes","50 Cent Action","FilmRise Action","FilmRise Anime","FilmRise British TV","FilmRise Classic TV","FilmRise Comedy","FilmRise Creators","FilmRise Drama","FilmRise Free Movies","FilmRise Sci-Fi","Free Movies Plus","Hi-YAH!","Lifetime Holiday Movie Favorites","Lifetime Movies Love & Drama","Lionsgate Network","MGM Presents","MGM Presents: Action","Miramax Movie Channel","MOVIESPHERE","Stories by AMC","The Asylum","Are We There Yet?","BBC Comedy","CW Forever","CW Gold","LOL! Network","Nip/Tuck","Scandal","SNL Vault","AMC Thrillers","BritBox Mysteries","FilmRise Horror","FilmRise Mysteries","FilmRise True Crime","FreeTV Horror","Horror by ALTER","Horror Stories","MGM Presents: Horror","MHz Mysteries","Scares by Shudder","Scream Factory TV","Screambox TV","The FBI","The FBI Files","The First 48 by A&E","True Crime Now","Unsolved Mysteries","Women Behind Bars","World's Most Evil Killers","4UV","All Reality We TV","Bachelor Nation","Cheaters","Confess by Nosey","Creator Television","Four in a Bed","Judge Faith","Judge Judy","Judge Nosey","Judy Justice","Love & Marriage","Love After Lockup We TV","Love Thy Neighbor","Nosey","Paternity Court","Perform by Lifetime","TMZ","World of Love Island","American Gladiators by MGM","CW Presents WWE NXT","DAZN Ringside","Fight Network","FOX Sports","Fubo Sports Network","GLORY Kickboxing","Hard Knocks","HBO Boxing","MSG SportsZone","NBC Sports NOW","NFL Channel","Sports Illustrated TV","SportsGrid","Stadium","Team USA TV","TNA Wrestling Channel","Women's Sports Network","Yahoo! Sports Network","Baby Einstein","BABY SHARK TV","Brat TV","Transformers","Ancient Aliens","BBC Earth","BBC Food","BBC Home & Garden","BBC Travel","PBS Food","PBS Travel","Property Brothers Channel","Alien Nation by DUST","Animation+","Anime 24/7","ANIME x HIDIVE","BBC Sci-Fi","Continuum","The Walking Dead Universe","Z Nation"]; // ★ My Favorites (audioverse/app/src/main/assets/tv_favorites.txt, inlined at build)
+const TX_FAV_SRC = [TX_FASTL[2]].concat(TX_US.filter(u => u !== TX_FASTL[2])); // Plex first
 const TRANSMISSION = { id: "tx", name: "Transmission TV", preset: true, transmission: true };
 async function buildTransmission(){
-  const urls = [...new Set(TX_RULES.flatMap(r => r[2]))];
+  const urls = [...new Set(TX_RULES.flatMap(r => r[2]).concat(TX_FAV_SRC))];
   const lists = {};
   await Promise.all(urls.map(async u => { try { const r = await fetch(u, { credentials: "omit", referrerPolicy: "no-referrer" }); lists[u] = r.ok ? parseM3U(await r.text()) : []; } catch { lists[u] = []; } }));
   const out = [], seenU = new Set(), seenN = new Set();
+  const clean = n => n.replace(/\s*\((?:\d+[pi]|SD|HD)\)\s*$/i, "").trim();
+  if (TX_FAVS.length) { // favorites first, in the listener's order; each also stays in its own group
+    const byName = new Map();
+    for (const u of TX_FAV_SRC) for (const c of lists[u] || []) { const k = clean(c.name).toLowerCase(); if (!byName.has(k)) byName.set(k, c); }
+    for (const f of TX_FAVS) { const c = byName.get(f.toLowerCase()); if (c) out.push({ i: out.length, name: clean(c.name), url: c.url, group: "★ My Favorites" }); }
+  }
   for (const [group, match, srcs] of TX_RULES) for (const u of srcs) for (const c of lists[u] || []) {
     const name = c.name.replace(/\s*\((?:\d+[pi]|SD|HD)\)\s*$/i, "").trim(), key = name.toLowerCase();
     if (seenU.has(c.url) || seenN.has(key)) continue;
