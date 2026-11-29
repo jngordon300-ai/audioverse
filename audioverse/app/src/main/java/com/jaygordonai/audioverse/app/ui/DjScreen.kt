@@ -130,7 +130,7 @@ fun DjScreen(s: PlayerUi, vm: DjViewModel, onImmersive: (Boolean) -> Unit = {}, 
 
     Box(Modifier.fillMaxSize().background(AV.Ground).windowInsetsPadding(WindowInsets.displayCutout)) {
         Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TopBar(d, drawer, onExit = onExit, onDrawer = { drawer = if (drawer == it) null else it; if (it == "SAMPLER") vm.warmSampler() }, onClearCues = vm::toggleClearCues)
+            TopBar(d, drawer, onExit = onExit, onDrawer = { drawer = if (drawer == it) null else it; if (it == "SAMPLER") vm.warmSampler() }, onClearCues = vm::toggleClearCues, onAutopilot = vm::toggleAutopilot)
             WaveLane(d.a, DeckId.A, Modifier.fillMaxWidth().height(40.dp))
             WaveLane(d.b, DeckId.B, Modifier.fillMaxWidth().height(40.dp))
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -142,7 +142,7 @@ fun DjScreen(s: PlayerUi, vm: DjViewModel, onImmersive: (Boolean) -> Unit = {}, 
         if (drawer != null) {
             Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { drawer = null })
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f)) {
-                if (drawer == "BROWSER") BrowserPanel(s, target, onTarget = { target = it }, onLoad = { id, t -> vm.load(id, t); drawer = null })
+                if (drawer == "BROWSER") BrowserPanel(s, d, vm, target, onTarget = { target = it }, onLoad = { id, t -> vm.load(id, t); drawer = null })
                 else SamplerPanel(d.samplerVolume, onPad = vm::pad, onVolume = vm::setSamplerVolume)
             }
         }
@@ -152,7 +152,7 @@ fun DjScreen(s: PlayerUi, vm: DjViewModel, onImmersive: (Boolean) -> Unit = {}, 
 // ---------------------------------------------------------------- Top bar
 
 @Composable
-private fun TopBar(d: DjUi, drawer: String?, onExit: () -> Unit, onDrawer: (String) -> Unit, onClearCues: () -> Unit) {
+private fun TopBar(d: DjUi, drawer: String?, onExit: () -> Unit, onDrawer: (String) -> Unit, onClearCues: () -> Unit, onAutopilot: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Pill("‹ EXIT", AV.TextMuted, onClick = onExit)
         Text("AUDIOVERSE DJ", color = AV.Amber, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp)
@@ -164,6 +164,7 @@ private fun TopBar(d: DjUi, drawer: String?, onExit: () -> Unit, onDrawer: (Stri
         Pill(if (d.clearCues) "DELETE CUES: ON" else "DELETE CUES", if (d.clearCues) AV.Warn else AV.TextMuted, onClick = onClearCues)
         Pill("BROWSER", if (drawer == "BROWSER") AV.Amber else AV.Text, onClick = { onDrawer("BROWSER") })
         Pill("SAMPLER", if (drawer == "SAMPLER") AV.Amber else AV.Text, onClick = { onDrawer("SAMPLER") })
+        Pill(if (d.autopilot) "AUTOPILOT ON" else "AUTOPILOT", AV.Good, active = d.autopilot, onClick = onAutopilot)
     }
 }
 
@@ -267,6 +268,9 @@ private fun DeckPanel(deck: DeckUi, id: DeckId, clearCues: Boolean, vm: DjViewMo
             Pill("LOAD", AV.Amber, onClick = onLoad)
         }
         Overview(deck, color) { vm.seek(id, it) }
+        deck.queue.firstOrNull()?.let { nx ->
+            Text("Next: ${nx.title}" + if (deck.queue.size > 1) "  (+${deck.queue.size - 1})" else "", color = AV.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         // Platter + transport + pitch
         Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val mirror = id == DeckId.B
@@ -556,19 +560,38 @@ private fun VFader(value: Float, onChange: (Float) -> Unit, onReset: () -> Unit,
 
 // ---------------------------------------------------------------- Browser & sampler
 
-/** Songs / Playlists / Radio with search; each row loads to deck A or B. */
+/**
+ * Songs / Artists / Folders / Playlists / Radio, plus each deck's queue. Tap a row to load it on the
+ * LOAD TO deck; A / B load straight to that deck; +Q adds it to the LOAD TO deck's queue.
+ * Inside an artist or folder, "Queue all" lines up the whole group.
+ */
 @Composable
-private fun BrowserPanel(s: PlayerUi, target: DeckId, onTarget: (DeckId) -> Unit, onLoad: (DeckId, Track) -> Unit) {
+private fun BrowserPanel(s: PlayerUi, d: DjUi, vm: DjViewModel, target: DeckId, onTarget: (DeckId) -> Unit, onLoad: (DeckId, Track) -> Unit) {
     var source by remember { mutableStateOf("SONGS") }
+    var group by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
-    val list: List<Track> = remember(source, q, s.tracks, s.stations, s.playlists) {
+    val songs = remember(s.tracks) { s.tracks.filter { !it.live } }
+    fun folderOf(t: Track) = t.folder.ifBlank { "(no folder)" }
+    fun artistOf(t: Track) = t.artist.ifBlank { "Unknown artist" }
+    val groups: List<Pair<String, Int>> = remember(source, q, songs) {
         when (source) {
-            "SONGS" -> s.tracks
-            "FAVS" -> s.playlists.flatMap { p -> p.entries }.distinctBy { it.id }.map { e -> s.tracks.firstOrNull { it.id == e.id } ?: e.toTrack() }
-            else -> s.stations.filter { it.playable }.map { it.toTrack() }
-        }.filter { it.matches(q) }
+            "ARTISTS" -> songs.groupBy { artistOf(it) }
+            "FOLDERS" -> songs.groupBy { folderOf(it) }
+            else -> emptyMap()
+        }.filterKeys { q.isEmpty() || it.lowercase().contains(q) }.map { it.key to it.value.size }.sortedBy { it.first.lowercase() }
     }
+    val list: List<Track> = remember(source, group, q, s.tracks, s.stations, s.playlists) {
+        when (source) {
+            "SONGS" -> songs.filter { it.matches(q) }
+            "ARTISTS" -> group?.let { g -> songs.filter { artistOf(it) == g }.sortedWith(compareBy({ it.album }, { it.trackNumber }, { it.title })) } ?: emptyList()
+            "FOLDERS" -> group?.let { g -> songs.filter { folderOf(it) == g }.sortedWith(compareBy({ it.trackNumber }, { it.title })) } ?: emptyList()
+            "FAVS" -> s.playlists.flatMap { p -> p.entries }.distinctBy { it.id }.map { e -> s.tracks.firstOrNull { it.id == e.id } ?: e.toTrack() }.filter { it.matches(q) }
+            "RADIO" -> s.stations.filter { it.playable }.map { it.toTrack() }.filter { it.matches(q) }
+            else -> emptyList()
+        }
+    }
+    val queueDeck = when (source) { "QA" -> DeckId.A; "QB" -> DeckId.B; else -> null }
     Column(
         Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(AV.Surface)
             .border(1.dp, AV.Line, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
@@ -580,30 +603,91 @@ private fun BrowserPanel(s: PlayerUi, target: DeckId, onTarget: (DeckId) -> Unit
             Text("LOAD TO", color = AV.TextMuted, fontSize = 11.sp)
             Pill("DECK A", DeckBlue, active = target == DeckId.A, onClick = { onTarget(DeckId.A) })
             Pill("DECK B", DeckRed, active = target == DeckId.B, onClick = { onTarget(DeckId.B) })
-            Spacer(Modifier.width(6.dp))
-            for ((k, l) in listOf("SONGS" to "Songs", "FAVS" to "Playlists", "RADIO" to "Radio")) Pill(l, AV.Amber, active = source == k, onClick = { source = k })
             Box(Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(6.dp)).background(Panel2).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text("Search title, artist, album, folder", color = AV.TextMuted, fontSize = 12.sp)
+                if (query.isEmpty()) Text("Search songs, artists, folders", color = AV.TextMuted, fontSize = 12.sp)
                 BasicTextField(
                     value = query, onValueChange = { query = it.take(60) }, singleLine = true,
                     textStyle = TextStyle(color = AV.Text, fontSize = 13.sp), cursorBrush = SolidColor(AV.Amber),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Text("${list.size}", color = AV.TextMuted, fontSize = 11.sp)
+            Pill(if (d.autopilot) "AUTOPILOT ON" else "AUTOPILOT", AV.Good, active = d.autopilot, onClick = vm::toggleAutopilot)
         }
-        if (source == "SONGS" && !s.hasPermission) Text("Allow music access in Library first.", color = AV.TextMuted, fontSize = 12.sp)
-        if (list.isEmpty()) Text("Nothing here.", color = AV.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Start)
-        LazyColumn(Modifier.weight(1f)) {
-            itemsIndexed(list, key = { i, t -> "$i:${t.id}" }) { _, t ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { onLoad(target, t) }.padding(vertical = 3.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill("A", DeckBlue, onClick = { onLoad(DeckId.A, t) })
-                    Column(Modifier.weight(1f)) {
-                        Text(t.title, color = AV.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" · "), color = AV.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for ((k, l) in listOf("SONGS" to "Songs", "ARTISTS" to "Artists", "FOLDERS" to "Folders", "FAVS" to "Playlists", "RADIO" to "Radio"))
+                Pill(l, AV.Amber, active = source == k, onClick = { source = k; group = null })
+            Spacer(Modifier.width(6.dp))
+            Pill("QUEUE A · ${d.a.queue.size}", DeckBlue, active = source == "QA", onClick = { source = "QA"; group = null })
+            Pill("QUEUE B · ${d.b.queue.size}", DeckRed, active = source == "QB", onClick = { source = "QB"; group = null })
+        }
+        if (source in listOf("SONGS", "ARTISTS", "FOLDERS") && !s.hasPermission) Text("Allow music access in Library first.", color = AV.TextMuted, fontSize = 12.sp)
+
+        when {
+            // ---- a deck's queue
+            queueDeck != null -> {
+                val qd = if (queueDeck == DeckId.A) d.a else d.b
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (qd.queue.isEmpty()) "Deck ${queueDeck.name} queue is empty. Use +Q on any song, or Queue all in an artist or folder."
+                        else "Up next on deck ${queueDeck.name}: plays top to bottom. With AUTOPILOT on, decks take turns.",
+                        color = AV.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)
+                    )
+                    if (qd.queue.isNotEmpty()) {
+                        Pill("SHUFFLE", AV.Amber, onClick = { vm.shuffleQueue(queueDeck) })
+                        Pill("CLEAR", AV.Warn, onClick = { vm.clearQueue(queueDeck) })
                     }
-                    Text(if (t.live) "LIVE" else formatTime(t.durationMs), color = AV.TextMuted, fontSize = 11.sp)
-                    Pill("B", DeckRed, onClick = { onLoad(DeckId.B, t) })
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    itemsIndexed(qd.queue, key = { i, t -> "q$i:${t.id}" }) { i, t ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${i + 1}", color = AV.TextMuted, fontSize = 11.sp, modifier = Modifier.width(22.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, color = AV.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(t.artist, color = AV.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(formatTime(t.durationMs), color = AV.TextMuted, fontSize = 11.sp)
+                            if (i > 0) Pill("↑", AV.Text, onClick = { vm.moveQueuedUp(queueDeck, i) })
+                            Pill("LOAD NOW", AV.Amber, onClick = { vm.removeQueued(queueDeck, i); onLoad(queueDeck, t) })
+                            Pill("✕", AV.Warn, onClick = { vm.removeQueued(queueDeck, i) })
+                        }
+                    }
+                }
+            }
+            // ---- artist / folder list
+            source in listOf("ARTISTS", "FOLDERS") && group == null -> {
+                if (groups.isEmpty()) Text("Nothing here.", color = AV.TextMuted, fontSize = 12.sp)
+                LazyColumn(Modifier.weight(1f)) {
+                    itemsIndexed(groups, key = { _, g -> g.first }) { _, (name, count) ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { group = name }.padding(vertical = 8.dp, horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (source == "FOLDERS") "▸ " else "♪ ", color = AV.Amber, fontSize = 13.sp)
+                            Text(name, color = AV.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("$count", color = AV.TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            // ---- songs (all, inside a group, playlists, radio)
+            else -> {
+                if (group != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("‹ BACK", AV.TextMuted, onClick = { group = null })
+                    Text(group!!, color = AV.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Pill("QUEUE ALL → A", DeckBlue, onClick = { vm.enqueue(DeckId.A, list) })
+                    Pill("QUEUE ALL → B", DeckRed, onClick = { vm.enqueue(DeckId.B, list) })
+                }
+                if (list.isEmpty()) Text("Nothing here.", color = AV.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Start)
+                LazyColumn(Modifier.weight(1f)) {
+                    itemsIndexed(list, key = { i, t -> "$i:${t.id}" }) { _, t ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { onLoad(target, t) }.padding(vertical = 3.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Pill("A", DeckBlue, onClick = { onLoad(DeckId.A, t) })
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, color = AV.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" · "), color = AV.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(if (t.live) "LIVE" else formatTime(t.durationMs), color = AV.TextMuted, fontSize = 11.sp)
+                            if (!t.live) Pill("+Q ${target.name}", if (target == DeckId.A) DeckBlue else DeckRed, onClick = { vm.enqueue(target, listOf(t)) })
+                            Pill("B", DeckRed, onClick = { onLoad(DeckId.B, t) })
+                        }
+                    }
                 }
             }
         }

@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.15.0-alpha
+## Current build: v0.15.1-alpha
+
+v0.15.1: DJ browser adds **Artists** and **Folders** (open one, then load a song or Queue all → A / B). Each deck has a **queue** (+Q on any song; reorder, shuffle, clear) and the booth has **AUTOPILOT**: near the end of each song the other deck starts its next queued track at hot cue 1, tempo-matched when both BPMs are known, and blends over the fade time; the deck that finished loads its next song. Queues alternate, and one queue alone still feeds both decks.
+
+### v0.15.0-alpha
 
 v0.15: **Studio** tab, a one-person podcast desk. Mic (phone, or a USB mic / interface when plugged in) through voice processing: rumble filter, noise gate, compressor, warmth and presence, limiter, with presets Natural / Broadcast / Radio voice. A music bed from your phone songs that ducks under your voice, 8 sound pads (built-in, or your own clips up to 30 s, loaded from a file or recorded from the mic), channel faders with meters and mutes, EAR (hear yourself, headphones only), and REC: the whole mix to an .m4a in Recordings/AudioVerse Studio. **Ask Claude: what song is this?** on Now Playing, Radio and Studio: names what AudioVerse is playing (tags or the station's title) or hands off to Shazam / Google for music around you, then opens Claude with the question typed in for you to send. Transmission TV now starts with ★ My Favorites (157 picks, v0.14.3).
 

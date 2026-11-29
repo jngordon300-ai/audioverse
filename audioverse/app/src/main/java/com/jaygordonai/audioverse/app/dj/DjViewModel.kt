@@ -63,7 +63,9 @@ data class DeckUi(
     val level: Float = 0f,
     /** VINYL on: touching the platter grabs the record (scratch / rewind). Off: platter bends tempo. */
     val vinyl: Boolean = true,
-    val scratching: Boolean = false
+    val scratching: Boolean = false,
+    /** Songs lined up for this deck (autopilot plays them, alternating with the other deck). */
+    val queue: List<Track> = emptyList()
 ) {
     /** BPM as heard (after the tempo slider). */
     val liveBpm: Float get() = bpm * tempo
@@ -79,7 +81,9 @@ data class DjUi(
     val fading: Boolean = false,
     val samplerVolume: Float = 0.8f,
     val clearCues: Boolean = false,
-    val message: String? = null
+    val message: String? = null,
+    /** Autopilot: blends to the other deck near the end of each song and refills from the queues. */
+    val autopilot: Boolean = false
 ) {
     val anyPlaying: Boolean get() = a.isPlaying || b.isPlaying
 }
@@ -123,6 +127,13 @@ object DjMath {
         val (ga, gb) = CrossfadeCurves.gains(fader, curve)
         return (ga * trimA.coerceIn(0f, 1f)) to (gb * trimB.coerceIn(0f, 1f))
     }
+
+    /** Autopilot: time to start the blend when the live song has this little left. */
+    fun autopilotDue(remainingMs: Long, fadeMs: Long): Boolean = remainingMs in 1..(fadeMs + 1500)
+
+    /** Which queue feeds a deck next: its own first, then the other deck's (so one long queue still alternates). */
+    fun <T> nextFrom(own: List<T>, other: List<T>): Pair<T, Boolean>? =
+        own.firstOrNull()?.let { it to true } ?: other.firstOrNull()?.let { it to false }
 
     /** 3-band DJ EQ onto the 10-band EQ (31…16k): LOW 31–125, MID 250–2k, HIGH 4k–16k. */
     fun bandOffset(band: Int, low: Float, mid: Float, high: Float): Float = when (band) {
@@ -228,6 +239,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
+                autopilotTick()
                 delay(50)
             }
         }
@@ -430,6 +442,85 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleVinyl(id: DeckId) = deck(id).edit { it.copy(vinyl = !it.vinyl) }
+
+    // ---------------- Queues & autopilot ----------------
+
+    fun enqueue(id: DeckId, tracks: List<Track>) {
+        val add = tracks.filter { !it.live }
+        if (add.isEmpty()) { _ui.update { it.copy(message = "Live stations can't be queued (they never end)") }; return }
+        deck(id).edit { it.copy(queue = it.queue + add) }
+        _ui.update { it.copy(message = if (add.size == 1) "Queued on ${id.name}: ${add[0].title}" else "Queued ${add.size} songs on deck ${id.name}") }
+    }
+    fun removeQueued(id: DeckId, index: Int) = deck(id).edit { s -> s.copy(queue = s.queue.filterIndexed { i, _ -> i != index }) }
+    fun moveQueuedUp(id: DeckId, index: Int) = deck(id).edit { s ->
+        if (index <= 0 || index >= s.queue.size) s else s.copy(queue = s.queue.toMutableList().also { val t = it[index]; it[index] = it[index - 1]; it[index - 1] = t })
+    }
+    fun clearQueue(id: DeckId) = deck(id).edit { it.copy(queue = emptyList()) }
+    fun shuffleQueue(id: DeckId) = deck(id).edit { it.copy(queue = it.queue.shuffled()) }
+
+    /** Loads the deck's next song (its queue, else the other deck's), cued and paused. False if none. */
+    private fun refill(id: DeckId): Boolean {
+        val me = deck(id).state(); val o = other(id).state()
+        val (t, own) = DjMath.nextFrom(me.queue, o.queue) ?: return false
+        if (own) deck(id).edit { it.copy(queue = it.queue.drop(1)) } else other(id).edit { it.copy(queue = it.queue.drop(1)) }
+        load(id, t)
+        applyTempo(id, 1f) // a fresh song starts at its own tempo; autopilot syncs it before the blend
+        return true
+    }
+
+    fun toggleAutopilot() {
+        val on = !_ui.value.autopilot
+        _ui.update { it.copy(autopilot = on, message = if (on) "Autopilot on: blends ${it.fadeSeconds}s before each song ends" else "Autopilot off") }
+        if (!on) return
+        // Nothing playing: start on whichever deck has a song (or load one), fader to that side.
+        if (!deckA.player.isPlaying && !deckB.player.isPlaying) {
+            val start = when {
+                _ui.value.a.track?.live == false -> DeckId.A
+                _ui.value.b.track?.live == false -> DeckId.B
+                refill(DeckId.A) -> DeckId.A
+                else -> null
+            }
+            if (start == null) { _ui.update { it.copy(autopilot = false, message = "Queue some songs first (+Q in the browser)") }; return }
+            setFader(if (start == DeckId.A) 0f else 1f)
+            pauseMainPlayer(); deck(start).player.play()
+        }
+    }
+
+    private var autopilotBusy = false
+
+    private fun autopilotTick() {
+        val s = _ui.value
+        if (!s.autopilot || s.fading || autopilotBusy) return
+        // the live deck: playing and on the fader's side
+        val live = when {
+            deckA.player.isPlaying && (!deckB.player.isPlaying || s.fader < 0.5f) -> DeckId.A
+            deckB.player.isPlaying -> DeckId.B
+            else -> return
+        }
+        val l = deck(live).state()
+        val nxt = other(live)
+        val n = nxt.state()
+        // keep the other deck stocked with a fresh, unplayed song
+        if (!nxt.player.isPlaying && (n.track == null || n.track.live || nxt.player.playbackState == Player.STATE_ENDED)) {
+            if (!refill(nxt.id) && l.durationMs > 0 && l.durationMs - l.positionMs < 2000) {
+                _ui.update { it.copy(autopilot = false, message = "Autopilot: queue finished") }
+            }
+            return
+        }
+        if (l.track?.live == true || l.durationMs <= 0) return
+        if (!DjMath.autopilotDue(l.durationMs - l.positionMs, s.fadeSeconds * 1000L)) return
+        if (nxt.player.isPlaying || n.analyzing) return
+        autopilotBusy = true
+        // match tempo when both BPMs are known, start at hot cue 1 (or the top), then blend
+        if (n.bpm > 0 && l.bpm > 0) DjMath.syncTempo(n.bpm, l.liveBpm)?.let { applyTempo(nxt.id, it) }
+        nxt.player.seekTo(n.cues.firstOrNull() ?: 0L)
+        autoFade(nxt.id)
+        viewModelScope.launch {
+            delay(s.fadeSeconds * 1000L + 400)
+            refill(live) // the deck that just faded out loads its next song
+            autopilotBusy = false
+        }
+    }
 
     // ---------------- Mixer ----------------
 

@@ -46,4 +46,17 @@ class DjProTest {
         assertEquals("WAVE", String(wav, 8, 4))
         assertEquals("data", String(wav, 36, 4))
     }
+
+    @Test fun autopilotStartsTheBlendJustBeforeTheEnd() {
+        assertTrue(DjMath.autopilotDue(remainingMs = 9_000, fadeMs = 8_000))
+        assertTrue(DjMath.autopilotDue(remainingMs = 500, fadeMs = 8_000))
+        assertTrue(!DjMath.autopilotDue(remainingMs = 30_000, fadeMs = 8_000))
+        assertTrue(!DjMath.autopilotDue(remainingMs = 0, fadeMs = 8_000)) // unknown / ended
+    }
+
+    @Test fun decksFeedFromTheirOwnQueueThenTheOther() {
+        assertEquals("a1" to true, DjMath.nextFrom(listOf("a1", "a2"), listOf("b1")))
+        assertEquals("b1" to false, DjMath.nextFrom(emptyList(), listOf("b1")))
+        assertNull(DjMath.nextFrom(emptyList<String>(), emptyList()))
+    }
 }
