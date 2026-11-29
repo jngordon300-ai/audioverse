@@ -80,6 +80,8 @@ data class IptvUi(
     val isPlaying: Boolean = false,
     val buffering: Boolean = false,
     val playError: String? = null,
+    /** Last channels watched in this list, newest first (memory only). */
+    val recent: List<IptvChannel> = emptyList(),
     /** Text shared or opened from another app, waiting for the listener to confirm the import. Memory only. */
     val pendingImport: PendingImport? = null,
     /** Adult groups (e.g. XXX in the worldwide list) are hidden unless switched on. */
@@ -148,7 +150,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         if (on && _ui.value.selectedId == null) select(TransmissionTv.ID)
         if (!on && (_ui.value.selectedId ?: 0) < 0) {
             stop(); channels = emptyList()
-            _ui.update { it.copy(selectedId = null, total = 0, groups = emptyList(), visible = emptyList(), group = null, error = null) }
+            _ui.update { it.copy(selectedId = null, recent = emptyList(), total = 0, groups = emptyList(), visible = emptyList(), group = null, error = null) }
         }
     }
 
@@ -305,7 +307,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         publishSources()
         if (_ui.value.selectedId == id) {
             stop(); channels = emptyList()
-            _ui.update { it.copy(selectedId = null, total = 0, groups = emptyList(), visible = emptyList(), group = null, error = null) }
+            _ui.update { it.copy(selectedId = null, recent = emptyList(), total = 0, groups = emptyList(), visible = emptyList(), group = null, error = null) }
             sources.firstOrNull()?.let { select(it.id) }
         }
     }
@@ -315,7 +317,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     fun select(id: Long) {
         val src = allSources().firstOrNull { it.id == id } ?: return
         loadJob?.cancel()
-        _ui.update { it.copy(selectedId = id, loading = true, error = null, group = null, query = "") }
+        _ui.update { it.copy(selectedId = id, loading = true, error = null, group = null, query = "", recent = if (id == it.selectedId) it.recent else emptyList()) }
         loadJob = viewModelScope.launch {
             val result = try {
                 withContext(Dispatchers.IO) {
@@ -444,7 +446,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     fun play(ch: IptvChannel) {
         triedHls = false
-        _ui.update { it.copy(playing = ch, playError = null) }
+        _ui.update { u -> u.copy(playing = ch, playError = null, recent = (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8)) }
         start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
     }
 

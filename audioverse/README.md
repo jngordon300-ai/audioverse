@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.16.0-alpha
+## Current build: v0.16.1-alpha
+
+v0.16.1: easier channel surfing in **TV**. While a channel plays, the header folds into one line ("Lists ▾") so the channel list gets the room, the list scrolls to the playing channel, and a **Recent** row jumps back to your last channels. Buttons: ◀ CH / CH ▶ / ⛶ full screen. **Full screen:** swipe up or down to change channel, tap for the channel bar, **☰ Channels** opens the list beside the picture without leaving full screen; Back closes it, then leaves full screen.
+
+### v0.16.0-alpha
 
 v0.16: **Books** tab, an iBooks-style **Bookshelf** for your own EPUB and PDF files. Pick folders (phone, SD, USB); covers, titles and authors are read on the phone. Cover grid with Continue reading, filters (EPUB, PDF · Magazines, Favorites, Finished), and groups by Folder, Author or your own Shelves. **PDF reader**, magazine style: swipe or tap the edges to turn, two-page spreads in landscape, pinch or double-tap to zoom. **EPUB reader**, book style: sideways page turns, contents, font size, Light / Sepia / Dark. Your place is saved in every book. Book scripts are removed and the reader never goes online.
 

@@ -10,6 +10,16 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,12 +110,19 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
     }
 
     if (full && s.playing != null) {
-        TvPlayer(vm, onFullscreen, Modifier.fillMaxSize().background(Color.Black))
+        FullTv(s, vm, onFullscreen)
         return
     }
+    // While a channel plays, the list gets the room: the header and source rows fold into one line.
+    var showSources by rememberSaveable { mutableStateOf(false) }
+    val compact = s.playing != null && !showSources
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (compact) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${s.sources.firstOrNull { it.id == s.selectedId }?.name ?: "TV"} · ${s.total} channels", color = AV.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = { showSources = true }) { Text("Lists ▾", color = AV.Amber, fontSize = 12.sp) }
+        }
+        if (!compact) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("TV", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = AV.Text)
                 Text(
@@ -113,10 +130,12 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                     color = if (s.notice != null) AV.Amber else AV.TextMuted, fontSize = 13.sp
                 )
             }
+            if (s.playing != null) TextButton(onClick = { showSources = false }) { Text("Hide ▴", color = AV.Amber) }
             TextButton(onClick = { adding = true }) { Text("+ Add", color = AV.Amber) }
         }
 
         val mine = s.sources.filter { !it.preset }
+        if (!compact) {
         val free = s.sources.filter { it.preset }
         Spacer(Modifier.height(6.dp))
         if (mine.isNotEmpty()) {
@@ -143,6 +162,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
             }
         }
 
+        }
         val current = s.sources.firstOrNull { it.id == s.selectedId }
         if (current == null) {
             Spacer(Modifier.height(10.dp))
@@ -150,7 +170,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
             else Text("Pick a playlist above.", color = AV.TextMuted)
             return@Column
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
                     current.id == com.jaygordonai.audioverse.app.iptv.TransmissionTv.ID ->
@@ -164,7 +184,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
             TextButton(onClick = vm::reload) { Text("Reload", color = AV.Amber, fontSize = 12.sp) }
             if (!current.preset) TextButton(onClick = { removing = current.id }) { Text("Remove", color = AV.TextMuted, fontSize = 12.sp) }
         }
-        if (s.hiddenAdult > 0 || s.showAdult) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!compact && (s.hiddenAdult > 0 || s.showAdult)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (s.showAdult) "Adult channels shown" else "${s.hiddenAdult} adult channels hidden",
                 color = AV.TextMuted, fontSize = 11.sp, modifier = Modifier.weight(1f)
@@ -182,8 +202,9 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                         color = if (s.playError != null) AV.Warn else AV.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
-                SmallText("◀") { vm.step(-1) }
-                SmallText("▶") { vm.step(1) }
+                SmallText("◀ CH") { vm.step(-1) }
+                SmallText("CH ▶") { vm.step(1) }
+                SmallText("⛶") { onFullscreen(true) }
                 SmallText("✕") { vm.stop() }
             }
         }
@@ -228,9 +249,18 @@ private fun ChannelBrowser(s: IptvUi, vm: IptvViewModel) {
         Spacer(Modifier.height(6.dp))
         val chips = listOf(ALL to "All (${s.total})") + s.groups.map { (g, n) -> g to "$g ($n)" }
         ChipRow(chips, s.group ?: ALL) { vm.setGroup(if (it == ALL) null else it) }
+        if (s.recent.size > 1) {
+            Text("Recent", color = AV.TextMuted, fontSize = 11.sp)
+            ChipRow(s.recent.map { it.index.toString() to it.name }, s.playing?.index?.toString() ?: "") { k -> s.recent.firstOrNull { it.index.toString() == k }?.let(vm::play) }
+        }
         Spacer(Modifier.height(4.dp))
         if (s.visible.isEmpty()) Text("No channels match.", color = AV.TextMuted, modifier = Modifier.padding(top = 8.dp))
-        LazyColumn(Modifier.fillMaxWidth()) {
+        val listState = rememberLazyListState()
+        LaunchedEffect(s.playing?.index) {
+            val i = s.visible.indexOfFirst { it.index == s.playing?.index }
+            if (i >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == i }) listState.animateScrollToItem((i - 1).coerceAtLeast(0))
+        }
+        LazyColumn(Modifier.fillMaxWidth(), state = listState) {
             items(s.visible, key = { it.index }) { ch -> ChannelRow(ch, playing = s.playing?.index == ch.index) { vm.play(ch) } }
             item { Spacer(Modifier.height(12.dp)) }
         }
@@ -321,6 +351,73 @@ private fun AddSourceCard(vm: IptvViewModel, onDone: () -> Unit, inDialog: Boole
             }) { Text("Import list") }
         }
     }
+}
+
+/**
+ * Full-screen TV: swipe up / down to change channel, tap for the channel bar, ☰ for the list
+ * (stays full screen). Back closes the list, then leaves full screen.
+ */
+@Composable
+private fun FullTv(s: IptvUi, vm: IptvViewModel, onFullscreen: (Boolean) -> Unit) {
+    var panel by remember { mutableStateOf(false) }
+    var bar by remember { mutableStateOf(true) }
+    var poke by remember { mutableIntStateOf(0) }
+    LaunchedEffect(poke, s.playing?.index) { bar = true; kotlinx.coroutines.delay(4_000); bar = false }
+    androidx.activity.compose.BackHandler(enabled = panel) { panel = false }
+    val panelNow by rememberUpdatedState(panel)
+    // Gestures are read on the way down (Initial pass) without consuming, so the player's own controls still work.
+    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                var dy = 0f; var dx = 0f
+                do {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    ev.changes.firstOrNull { it.id == down.id }?.let { dy += it.position.y - it.previousPosition.y; dx += it.position.x - it.previousPosition.x }
+                } while (ev.changes.any { it.pressed })
+                when {
+                    panelNow -> Unit
+                    kotlin.math.abs(dy) > 120 && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f -> vm.step(if (dy < 0) 1 else -1)
+                    kotlin.math.abs(dy) < 20 && kotlin.math.abs(dx) < 20 -> poke++
+                }
+            }
+        }) {
+        TvPlayer(vm, onFullscreen, Modifier.fillMaxSize())
+        if (bar || s.playError != null) Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xAA000000)).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(s.playing?.name ?: "", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(s.playError ?: if (s.buffering) "Loading…" else "${s.playing?.group ?: ""} · swipe up/down to change channel", color = if (s.playError != null) AV.Warn else Color(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1)
+            }
+            TvBtn("◀ CH") { vm.step(-1) }
+            TvBtn("CH ▶") { vm.step(1) }
+            TvBtn("☰ Channels") { panel = true }
+            TvBtn("✕") { onFullscreen(false) }
+        }
+        if (panel) Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight().clickable { panel = false })
+            Column(Modifier.fillMaxHeight().width(340.dp).background(Color(0xEE0E0F12)).padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.group ?: "All channels", color = AV.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { panel = false }) { Text("Close", color = AV.Amber) }
+                }
+                val chips = listOf(ALL to "All") + s.groups.map { (g, n) -> g to "$g ($n)" }
+                ChipRow(chips, s.group ?: ALL) { vm.setGroup(if (it == ALL) null else it) }
+                if (s.recent.size > 1) ChipRow(s.recent.map { it.index.toString() to "↺ " + it.name }, s.playing?.index?.toString() ?: "") { k -> s.recent.firstOrNull { it.index.toString() == k }?.let(vm::play) }
+                val st = rememberLazyListState(initialFirstVisibleItemIndex = s.visible.indexOfFirst { it.index == s.playing?.index }.coerceAtLeast(0))
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = st) {
+                    items(s.visible, key = { it.index }) { ch -> ChannelRow(ch, playing = s.playing?.index == ch.index) { vm.play(ch) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvBtn(label: String, onClick: () -> Unit) {
+    Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x33FFFFFF)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
 @OptIn(UnstableApi::class)
