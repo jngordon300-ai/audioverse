@@ -8,7 +8,7 @@
   One file, no server, no accounts, no trackers. Scripts are all inline (no CDN).
   Network use: only the stations, playlists and YouTube embeds you choose to play.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src * blob: data:; connect-src * blob: data:; worker-src blob:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src * blob: data:; connect-src * blob: data:; worker-src blob:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>AudioVerse · Transmission</title>
 <style>
@@ -83,6 +83,22 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
 .brw .list{flex:1;overflow:auto;max-height:34vh;margin:0}.brw .item{padding:4px 6px}.ldb{min-width:32px}
 .pads{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:1}.pads button{border:1.5px solid var(--k);color:var(--k);background:color-mix(in srgb,var(--k) 14%,transparent);font-size:13px;min-height:54px}
 .pads button:active{background:color-mix(in srgb,var(--k) 40%,transparent)}
+/* Bookshelf */
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:16px 14px;margin-top:8px}.bgrid.crow{grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:112px;overflow-x:auto;padding-bottom:6px}
+.bk{cursor:pointer;min-width:0}.bk:hover .cv{border-color:var(--a)}
+.cv{position:relative;aspect-ratio:.68;border-radius:6px;overflow:hidden;border:1px solid #ffffff22;background:var(--s2)}.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.cv .gen{width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;font-weight:700;font-size:12px;color:#fff;overflow:hidden}
+.cv .fmt{position:absolute;left:4px;bottom:4px;background:#000a;color:#fff;font-size:9px;font-weight:700;padding:1px 4px;border-radius:4px}.cv .fav{position:absolute;right:5px;top:3px;color:var(--a)}
+.cv.mini{width:30px;flex:none}.cv.mini .gen{font-size:0}.minis{display:flex;gap:4px}
+.pb{height:3px;border-radius:2px;background:var(--l);margin-top:5px}.pb i{display:block;height:100%;background:var(--a);border-radius:2px}
+.bt{font-size:13px;font-weight:500;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ba{color:var(--m);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#reader{position:fixed;inset:0;z-index:8;background:var(--rbg,#0b0b0d);display:flex;flex-direction:column}#reader.pdf{--rbg:#0b0b0d}
+.rtop,.rbot{display:flex;gap:8px;align-items:center;padding:6px 12px;background:#0b0c0fee;border-bottom:1px solid var(--l);z-index:2}.rbot{border-top:1px solid var(--l);border-bottom:0}
+.rtop .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rtop .d{color:var(--m);font-size:12px}.rbot button.on{border-color:var(--a);color:var(--a)}
+.rstage{flex:1;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}.rstage.zoomed{overflow:auto;align-items:flex-start;justify-content:flex-start}
+.rpages{display:flex;gap:0;padding:12px;margin:auto}.rpages canvas{box-shadow:0 4px 24px #0008;display:block}
+.rframe{width:100%;height:100%;border:0;background:transparent}
+.rzone{position:absolute;top:48px;bottom:48px;width:18%;z-index:1;cursor:pointer}.rzone.l{left:0}.rzone.r{right:0}.rstage.zoomed~.rzone{display:none}
 @media (max-width:1100px){.djmain{grid-template-columns:1fr 1fr}.mx{grid-column:1/3;order:3}.djbot{grid-template-columns:1fr}}
 </style>
 </head>
@@ -95,7 +111,8 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="tv">TV</button>
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
-    <div class="foot">Browser edition · v0.14<br>Runs locally. Nothing is uploaded.</div>
+    <button data-tab="books">Books</button>
+    <div class="foot">Browser edition · v0.16<br>Runs locally. Nothing is uploaded.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -112,6 +129,9 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
 <audio id="main-audio" preload="none"></audio>
 <div id="modal"></div>
 
+<!-- pdf.js (Mozilla, Apache License 2.0), bundled unmodified; loaded only when a PDF is opened -->
+<script type="text/plain" id="pdfjs-main">/*__PDFJS__*/</script>
+<script type="text/plain" id="pdfjs-worker">/*__PDFJSWORKER__*/</script>
 <script>
 /*__HLS__*/
 </script>
@@ -193,7 +213,7 @@ const S = {
   queue: [], qi: -1,
   // IPTV links are session-only (Council U29): nothing with a login is ever written to browser storage.
   tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0 },
-  dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0 },
+  dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0, queues: [[], []], autopilot: false, group: null },
   watch: { yt: null, video: null }
 };
 try { localStorage.removeItem("av.tv.sources"); } catch {} // wipe links saved by older versions' "Remember"
@@ -560,6 +580,8 @@ const VIEWS = {
   }
 };
 
+/*__BOOKS__*/
+
 // ---------------- events ----------------
 $("#nav").addEventListener("click", e => {
   const t = e.target.closest("button[data-tab]"); if (!t || t.dataset.tab === S.tab) return;
@@ -641,7 +663,10 @@ function playVideo(file){ pauseOthers("watch"); S.watch.video = { name: file.nam
 // hidden pickers
 document.body.insertAdjacentHTML("beforeend", `<input type="file" id="dirInput" webkitdirectory multiple hidden>
   <input type="file" id="m3uInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/x-mpegurl,text/plain" hidden>
-  <input type="file" id="vidInput" accept="video/*" hidden>`);
+  <input type="file" id="vidInput" accept="video/*" hidden>
+  <input type="file" id="bookDirInput" webkitdirectory multiple hidden><input type="file" id="bookFileInput" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple hidden>`);
+$("#bookDirInput").onchange = e => booksPicked(e.target.files);
+$("#bookFileInput").onchange = e => { booksPicked(e.target.files); if (e.target.files.length === 1) { const f = e.target.files[0]; openBook(BK.list.find(b => b.path === f.name && b.size === f.size)); } e.target.value = ""; };
 $("#dirInput").onchange = e => filesPicked(e.target.files);
 $("#vidInput").onchange = e => e.target.files[0] && playVideo(e.target.files[0]);
 $("#m3uInput").onchange = async e => { const f = e.target.files[0]; if (!f) return; const t = await f.text(); modal("");
@@ -649,8 +674,10 @@ $("#m3uInput").onchange = async e => { const f = e.target.files[0]; if (!f) retu
   else { tvAddText(f.name.replace(/\.(m3u8?|txt)$/i, ""), "#EXTM3U\n" + t.split(/\r?\n/).filter(l => /^https?:\/\//i.test(l.trim())).map((u, j) => `#EXTINF:-1,Channel ${j + 1}\n${u.trim()}`).join("\n")); }
   e.target.value = ""; };
 
+if (!VIEWS[S.tab]) S.tab = "library";
 render();
 rescan(false);
+bookRescan(false);
 </script>
 </body>
 </html>

@@ -286,6 +286,20 @@ const DJ = {
       else { S.dj.fading = false; const out = this.decks[1 - to]; if (out.live && out.el) out.el.pause(); else if (out.playing) { out.playing = false; out.send({ t: "play", v: false }); } DJX.refresh(); } };
     this.raf = requestAnimationFrame(tick);
   },
+  // ---- per-deck queues + AUTOPILOT: when the playing track nears its end, the other deck syncs, starts at cue 1 and fades in
+  nextFor(n){ const q = S.dj.queues; return q[n].shift() || q[1 - n].shift() || null; },
+  autopilotTick(){
+    if (!S.dj.autopilot || !this.ctx) return;
+    const on = this.decks.find(d => d.playing && !d.live && d.len); if (!on) return;
+    const o = this.other(on), fade = S.dj.fadeSec;
+    if (!o.item && !o.analyzing) { const it = this.nextFor(o.n); if (it) this.load(o.n, it); else return; }
+    const rem = (on.len - on.pos) / on.sr / Math.max(.5, on.tempo);
+    if (S.dj.fading || o.playing || !o.len || rem > fade + 1.5 || rem <= 0) return;
+    const c0 = (o.cues.find(c => c != null) ?? 0) * o.sr; o.send({ t: "seek", v: c0 }); o.pos = c0;
+    if (on.bpm > 0 && o.bpm > 0) this.sync(o);
+    this.msg(`AUTOPILOT: mixing into Deck ${o.n ? "B" : "A"}`); this.fade(o.n);
+    clearTimeout(this.refillT); this.refillT = setTimeout(() => { const it = this.nextFor(on.n); if (it && S.dj.autopilot) this.load(on.n, it); }, fade * 1000 + 400);
+  },
   async pad(name){ await this.init(); if (this.ctx.state !== "running") await this.ctx.resume(); const s = this.ctx.createBufferSource(); s.buffer = this.pads[name]; s.connect(this.padGain); s.start(); }
 };
 
@@ -295,7 +309,7 @@ const DJX = {
   root(){ if (!this.el) this.build(); return this.el; },
   build(){
     const deckHtml = n => `<div class="dk ${n ? "b" : "a"}" id="dk${n}" style="--c:${DECK_COL[n]}">
-      <div class="dkh"><div class="grow"><div class="t" id="dt${n}">Deck ${n ? "B" : "A"}</div><div class="d" id="dd${n}">Load a track below</div></div>
+      <div class="dkh"><div class="grow"><div class="t" id="dt${n}">Deck ${n ? "B" : "A"}</div><div class="d" id="dd${n}">Load a track below</div><div class="d amber" id="dq${n}"></div></div>
         <div class="bpmb"><b id="dbpm${n}">--.-</b><span id="dtm${n}"></span></div></div>
       <canvas class="ov" id="ov${n}" data-n="${n}"></canvas>
       <div class="dkm">
@@ -313,6 +327,7 @@ const DJX = {
     const ch = n => `<div class="ch"><canvas class="meter" id="mt${n}"></canvas><input type="range" class="vr" id="tr${n}" data-n="${n}" min="0" max="100" value="100" title="Deck volume (double-click resets)"></div>`;
     const el = document.createElement("div"); el.className = "djx"; el.id = "djx";
     el.innerHTML = `<div class="djtop"><b class="amber" style="letter-spacing:.15em">AUDIOVERSE DJ</b><span class="grow djmsg" id="djMsg"></span>
+        <button data-dj="auto" id="djAuto" title="When a track nears its end, the other deck syncs and fades in; queues refill the decks">AUTOPILOT</button>
         <button data-dj="delcues" id="djDel">Delete cues</button></div>
       <canvas class="wave" id="wv0" data-n="0"></canvas><canvas class="wave" id="wv1" data-n="1"></canvas>
       <div class="djmain">${deckHtml(0)}
@@ -322,7 +337,7 @@ const DJX = {
         </div>${deckHtml(1)}</div>
       <div class="djbot">
         <div class="brw"><div class="row"><span class="mut" style="font-size:11px">LOAD TO</span><button data-dj="tgt" data-n="0" id="tg0">DECK A</button><button data-dj="tgt" data-n="1" id="tg1">DECK B</button>
-          <span class="chips" style="margin:0">${[["songs", "Songs"], ["lists", "Playlists"], ["radio", "Radio"]].map(([k, l]) => `<span class="chip" data-dj="src" data-k="${k}" id="src_${k}">${l}</span>`).join("")}</span>
+          <span class="chips" style="margin:0">${[["songs", "Songs"], ["artists", "Artists"], ["folders", "Folders"], ["lists", "Playlists"], ["radio", "Radio"], ["q0", "Queue A"], ["q1", "Queue B"]].map(([k, l]) => `<span class="chip" data-dj="src" data-k="${k}" id="src_${k}">${l}</span>`).join("")}</span>
           <input type="search" id="djQ" placeholder="Search title, artist, album" class="grow" style="width:auto"></div>
           <div class="list" id="djList"></div></div>
         <div class="smp"><div class="row"><b class="amber" style="letter-spacing:.15em;font-size:12px">SAMPLER</b><span class="mut" style="font-size:11px">VOL</span><input type="range" id="padVol" min="0" max="100" value="80" class="grow"></div>
@@ -346,9 +361,19 @@ const DJX = {
         case "curve": S.dj.curve = { power: "linear", linear: "cut", cut: "power" }[S.dj.curve]; DJ.applyMix(); break;
         case "secs": S.dj.fadeSec = { 4: 8, 8: 16, 16: 32, 32: 4 }[S.dj.fadeSec] || 8; break;
         case "tgt": S.dj.target = d.n; break;
-        case "src": S.dj.src = b.dataset.k; this.listSig = ""; break;
+        case "src": S.dj.src = b.dataset.k; S.dj.group = null; this.listSig = ""; break;
         case "ld": DJ.load(+b.dataset.n, this.list[+b.dataset.i]); break;
         case "row": DJ.load(S.dj.target, this.list[+b.dataset.i]); break;
+        case "grp": S.dj.group = this.groups[+b.dataset.i]; this.listSig = ""; break;
+        case "ungrp": S.dj.group = null; this.listSig = ""; break;
+        case "qall": S.dj.queues[+b.dataset.n].push(...this.list.filter(it => !it.live)); DJ.msg(`Queued ${this.list.length} on Deck ${+b.dataset.n ? "B" : "A"}`); this.listSig = ""; break;
+        case "q": { const it = this.list[+b.dataset.i]; if (it) { S.dj.queues[+b.dataset.n].push(it); DJ.msg(`Queued on Deck ${+b.dataset.n ? "B" : "A"}: ${it.title}`); } this.listSig = ""; break; }
+        case "qdel": S.dj.queues[+b.dataset.n].splice(+b.dataset.i, 1); this.listSig = ""; break;
+        case "qup": { const q = S.dj.queues[+b.dataset.n], i = +b.dataset.i; if (i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]]; this.listSig = ""; break; }
+        case "qnow": { const q = S.dj.queues[+b.dataset.n], [it] = q.splice(+b.dataset.i, 1); if (it) DJ.load(+b.dataset.n, it); this.listSig = ""; break; }
+        case "qshuf": { const q = S.dj.queues[+b.dataset.n]; for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; } this.listSig = ""; break; }
+        case "qclr": S.dj.queues[+b.dataset.n] = []; this.listSig = ""; break;
+        case "auto": S.dj.autopilot = !S.dj.autopilot; DJ.msg(S.dj.autopilot ? "AUTOPILOT on: queue songs on A and B" : "AUTOPILOT off"); break;
         case "pad": DJ.pad(b.dataset.k); break;
       }
       e.stopPropagation(); this.refresh();
@@ -392,21 +417,41 @@ const DJX = {
     });
     el.addEventListener("wheel", e => { const t = e.target; if (!t.classList.contains("plat")) return; e.preventDefault(); const d = deckOf(t); DJ.turn(d, -Math.sign(e.deltaY) * 6); setTimeout(() => d.bendBase != null && !d.held && DJ.release(d), 120); }, { passive: false });
   },
+  keyOf(s){ return S.dj.src === "artists" ? s.artist || "Unknown artist" : (s.path || "").split("/").slice(0, -1).join("/") || "(top)"; },
   items(){
-    const q = (S.dj.q || "").toLowerCase();
-    return (S.dj.src === "songs" ? S.songs.map(songItem) : S.dj.src === "lists" ? S.playlists.flatMap(p => p.items.map(resolve)).filter(Boolean) : stations.filter(s => s.type === "audio").map(stationItem))
+    const q = (S.dj.q || "").toLowerCase(), src = S.dj.src;
+    if (src === "artists" || src === "folders") {
+      if (S.dj.group == null) { const c = {}; S.songs.forEach(s => { const k = this.keyOf(s); c[k] = (c[k] || 0) + 1; });
+        this.groups = Object.keys(c).sort((a, b) => a.localeCompare(b)).filter(k => !q || k.toLowerCase().includes(q)); this.counts = c; return []; }
+      return S.songs.filter(s => this.keyOf(s) === S.dj.group).map(songItem).filter(it => !q || (it.title + " " + it.sub).toLowerCase().includes(q));
+    }
+    if (src === "q0" || src === "q1") return S.dj.queues[+src[1]];
+    return (src === "songs" ? S.songs.map(songItem) : src === "lists" ? S.playlists.flatMap(p => p.items.map(resolve)).filter(Boolean) : stations.filter(s => s.type === "audio").map(stationItem))
       .filter(it => !q || (it.title + " " + it.sub).toLowerCase().includes(q)).slice(0, 400);
+  },
+  listHtml(){
+    const src = S.dj.src, A = DECK_COL[0], B = DECK_COL[1];
+    if ((src === "artists" || src === "folders") && S.dj.group == null)
+      return this.groups.slice(0, 1500).map((g, i) => `<div class="item" data-dj="grp" data-i="${i}"><div class="grow t">${esc(g)}</div><span class="mut">${this.counts[g]} ›</span></div>`).join("") || '<div class="mut" style="padding:8px">Add a music folder in Library first.</div>';
+    if (src === "q0" || src === "q1") { const n = +src[1];
+      return `<div class="row" style="padding:2px 6px"><b class="grow" style="color:${DECK_COL[n]}">Deck ${n ? "B" : "A"} queue · ${this.list.length}</b><button data-dj="qshuf" data-n="${n}">SHUFFLE</button><button data-dj="qclr" data-n="${n}">CLEAR</button></div>` +
+        (this.list.map((it, i) => `<div class="item"><span class="mut" style="width:22px">${i + 1}</span><div class="grow"><div class="t">${esc(it.title)}</div><div class="d">${esc(it.sub)}</div></div>
+          <button data-dj="qup" data-n="${n}" data-i="${i}">↑</button><button data-dj="qnow" data-n="${n}" data-i="${i}">LOAD NOW</button><button data-dj="qdel" data-n="${n}" data-i="${i}">✕</button></div>`).join("")
+          || '<div class="mut" style="padding:8px">Empty. Use +Q on a song, or QUEUE ALL on an artist or folder.</div>'); }
+    const head = S.dj.group != null ? `<div class="row" style="padding:2px 6px"><button class="link" data-dj="ungrp">‹ Back</button><b class="grow">${esc(S.dj.group)}</b>
+      <button data-dj="qall" data-n="0" style="color:${A}">QUEUE ALL → A</button><button data-dj="qall" data-n="1" style="color:${B}">QUEUE ALL → B</button></div>` : "";
+    return head + (this.list.map((it, i) => `<div class="item" data-dj="row" data-i="${i}"><button data-dj="ld" data-n="0" data-i="${i}" class="ldb" style="color:${A}">A</button>
+        <div class="grow"><div class="t">${esc(it.title)}</div><div class="d">${esc(it.sub)}</div></div>${it.live ? '<span class="badge">LIVE</span>' : `<button data-dj="q" data-n="0" data-i="${i}" style="color:${A}">+Q A</button><button data-dj="q" data-n="1" data-i="${i}" style="color:${B}">+Q B</button>`}
+        <button data-dj="ld" data-n="1" data-i="${i}" class="ldb" style="color:${B}">B</button></div>`).join("")
+      || `<div class="mut" style="padding:8px">${src === "songs" ? "Add a music folder in Library first." : "Nothing here."}</div>`);
   },
   refresh(){
     if (!this.el) return; const $$ = id => this.el.querySelector("#" + id);
-    const sig = S.dj.src + "|" + S.dj.q + "|" + S.songs.length + "|" + S.playlists.reduce((s, p) => s + p.items.length, 0);
-    if (sig !== this.listSig) { this.listSig = sig; this.list = this.items();
-      $$("djList").innerHTML = this.list.map((it, i) => `<div class="item" data-dj="row" data-i="${i}"><button data-dj="ld" data-n="0" data-i="${i}" class="ldb" style="color:${DECK_COL[0]}">A</button>
-        <div class="grow"><div class="t">${esc(it.title)}</div><div class="d">${esc(it.sub)}</div></div>${it.live ? '<span class="badge">LIVE</span>' : ""}
-        <button data-dj="ld" data-n="1" data-i="${i}" class="ldb" style="color:${DECK_COL[1]}">B</button></div>`).join("")
-        || `<div class="mut" style="padding:8px">${S.dj.src === "songs" ? "Add a music folder in Library first." : "Nothing here."}</div>`; }
-    ["songs", "lists", "radio"].forEach(k => $$("src_" + k).classList.toggle("on", S.dj.src === k));
+    const sig = S.dj.src + "|" + S.dj.group + "|" + S.dj.q + "|" + S.songs.length + "|" + S.playlists.reduce((s, p) => s + p.items.length, 0) + "|" + S.dj.queues[0].length + "|" + S.dj.queues[1].length;
+    if (sig !== this.listSig) { this.listSig = sig; this.list = this.items(); $$("djList").innerHTML = this.listHtml(); }
+    ["songs", "artists", "folders", "lists", "radio", "q0", "q1"].forEach(k => $$("src_" + k).classList.toggle("on", S.dj.src === k));
     [0, 1].forEach(n => $$("tg" + n).classList.toggle("on", S.dj.target === n));
+    $$("djAuto").classList.toggle("on", !!S.dj.autopilot);
     $$("djDel").classList.toggle("warnb", S.dj.clearCues); $$("djDel").textContent = S.dj.clearCues ? "Delete cues: ON" : "Delete cues";
     $$("djCurve").textContent = { power: "SMOOTH", linear: "LINEAR", cut: "CUT" }[S.dj.curve]; $$("djSecs").textContent = S.dj.fadeSec + "s";
     const xf = $$("xfader"); if (document.activeElement !== xf) xf.value = S.dj.fader * 1000;
@@ -414,6 +459,7 @@ const DJX = {
     $$("djMsg").textContent = S.dj.msg || "";
     DJ.decks.forEach(d => { const n = d.n;
       $$("dt" + n).textContent = d.item ? d.item.title : `Deck ${n ? "B" : "A"}`;
+      const nq = S.dj.queues[n]; $$("dq" + n).textContent = nq.length ? `Next: ${nq[0].title}${nq.length > 1 ? ` (+${nq.length - 1})` : ""}` : "";
       const dd = $$("dd" + n); dd.textContent = d.err || (d.analyzing ? "Decoding and finding the BPM…" : d.item ? d.item.sub : "Load a track below"); dd.classList.toggle("warn", !!d.err);
       $$("dbpm" + n).textContent = d.bpm > 0 ? DJ.liveBpm(d).toFixed(1) : "--.-";
       $$("dpl" + n).textContent = d.playing ? "❚❚" : "▶"; $$("dpl" + n).classList.toggle("on", d.playing);
@@ -439,6 +485,7 @@ const DJX = {
   },
   frame(){
     requestAnimationFrame(t => this.frame(t));
+    if (performance.now() - (this.apAt || 0) > 250) { this.apAt = performance.now(); DJ.autopilotTick(); }
     if (S.tab !== "dj" || !this.el?.isConnected) return;
     DJ.decks.forEach(d => {
       const n = d.n, sec = DJ.sec(d), col = DECK_COL[n];
