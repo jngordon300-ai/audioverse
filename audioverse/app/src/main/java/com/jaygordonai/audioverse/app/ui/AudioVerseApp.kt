@@ -87,7 +87,8 @@ fun AudioVerseApp(
     videoVm: () -> VideoEditorViewModel,
     iptvVm: () -> com.jaygordonai.audioverse.app.iptv.IptvViewModel,
     djVm: () -> com.jaygordonai.audioverse.app.dj.DjViewModel,
-    studioVm: () -> com.jaygordonai.audioverse.app.studio.StudioViewModel
+    studioVm: () -> com.jaygordonai.audioverse.app.studio.StudioViewModel,
+    booksVm: () -> com.jaygordonai.audioverse.app.books.BooksViewModel
 ) {
     val s by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -101,7 +102,7 @@ fun AudioVerseApp(
 
     // Full-screen video (Music TV or a phone video) hides the bars.
     var immersive by remember { mutableStateOf(false) }
-    LaunchedEffect(s.screen) { if (s.screen != Screen.VIDEO && s.screen != Screen.DJ) immersive = false }
+    LaunchedEffect(s.screen) { if (s.screen != Screen.VIDEO && s.screen != Screen.DJ && s.screen != Screen.BOOKS) immersive = false }
 
     Surface(color = AV.Ground, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())) {
@@ -113,6 +114,7 @@ fun AudioVerseApp(
                     Screen.DJ -> DjScreen(s, djVm(), onImmersive = { immersive = it }, onExit = { vm.show(Screen.LIBRARY) })
                     Screen.STUDIO -> StudioScreen(s, studioVm())
                     Screen.VIDEO -> VideoHub(s, videoVm(), iptvVm(), onImmersive = { immersive = it }, onModeHandled = vm::consumeVideoModeRequest, onAddFolder = vm::addFolder)
+                    Screen.BOOKS -> BooksScreen(booksVm(), onImmersive = { immersive = it })
                     Screen.SOUND -> SoundScreen(s, vm)
                     Screen.DIAGNOSTICS -> ValuesTheme { GateScreen(gateVm()) }
                 }
@@ -572,13 +574,14 @@ private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
             Screen.DJ to "DJ",
             Screen.STUDIO to "Studio",
             Screen.VIDEO to "Video",
+            Screen.BOOKS to "Books",
             Screen.SOUND to "Sound"
         ).forEach { (screen, label) ->
             NavigationBarItem(
                 selected = current == screen,
                 onClick = { onSelect(screen) },
                 icon = { Box(Modifier.size(6.dp).background(if (current == screen) AV.Amber else AV.Line, RoundedCornerShape(3.dp))) },
-                label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                label = { Text(label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedTextColor = AV.Amber, unselectedTextColor = AV.TextMuted,
                     indicatorColor = AV.Surface

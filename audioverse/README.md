@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.15.1-alpha
+## Current build: v0.16.0-alpha
+
+v0.16: **Books** tab, an iBooks-style **Bookshelf** for your own EPUB and PDF files. Pick folders (phone, SD, USB); covers, titles and authors are read on the phone. Cover grid with Continue reading, filters (EPUB, PDF · Magazines, Favorites, Finished), and groups by Folder, Author or your own Shelves. **PDF reader**, magazine style: swipe or tap the edges to turn, two-page spreads in landscape, pinch or double-tap to zoom. **EPUB reader**, book style: sideways page turns, contents, font size, Light / Sepia / Dark. Your place is saved in every book. Book scripts are removed and the reader never goes online.
+
+### v0.15.1-alpha
 
 v0.15.1: DJ browser adds **Artists** and **Folders** (open one, then load a song or Queue all → A / B). Each deck has a **queue** (+Q on any song; reorder, shuffle, clear) and the booth has **AUTOPILOT**: near the end of each song the other deck starts its next queued track at hot cue 1, tempo-matched when both BPMs are known, and blends over the fade time; the deck that finished loads its next song. Queues alternate, and one queue alone still feeds both decks.
 

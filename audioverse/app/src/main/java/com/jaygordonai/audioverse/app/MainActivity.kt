@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private val iptvVm: com.jaygordonai.audioverse.app.iptv.IptvViewModel by viewModels()
     private val djVm: com.jaygordonai.audioverse.app.dj.DjViewModel by viewModels()
     private val studioVm: com.jaygordonai.audioverse.app.studio.StudioViewModel by viewModels()
+    private val booksVm: com.jaygordonai.audioverse.app.books.BooksViewModel by viewModels()
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -46,7 +47,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             AudioVerseTheme {
-                AudioVerseApp(playerVm, gateVm = { gateVm }, videoVm = { videoVm }, iptvVm = { iptvVm }, djVm = { djVm }, studioVm = { studioVm })
+                AudioVerseApp(playerVm, gateVm = { gateVm }, videoVm = { videoVm }, iptvVm = { iptvVm }, djVm = { djVm }, studioVm = { studioVm }, booksVm = { booksVm })
             }
         }
     }
