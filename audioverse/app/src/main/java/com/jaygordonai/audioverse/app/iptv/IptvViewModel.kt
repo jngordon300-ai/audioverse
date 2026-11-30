@@ -151,7 +151,10 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     private fun freeOn() = settings.getBoolean("free_lists", false)
     private val homeSource = IptvSource(HomeTv.ID, HomeTv.NAME, "embylive://", isFile = false)
     private fun homeOn() = com.jaygordonai.audioverse.app.server.HomeServer.isConfigured(ctx)
-    private fun allSources() = (if (homeOn()) listOf(homeSource) else emptyList()) + sources + if (freeOn()) presetSources else emptyList()
+    // Always listed, so the way in is visible even before AudioVerse is signed in to the server.
+    private fun allSources() = listOf(homeSource) + sources + if (freeOn()) presetSources else emptyList()
+    /** Re-checks the home-server sign-in (e.g. after signing in from Library → Server). */
+    fun refreshSources() { publishSources(); if (_ui.value.selectedId == HomeTv.ID && _ui.value.error != null && homeOn()) select(HomeTv.ID) }
     /** No credentials of its own: the home-server login is added as a header by the secure interceptor. */
     private val homeHttp: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -204,7 +207,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publishSources() = _ui.update { s ->
-        s.copy(sources = (if (homeOn()) listOf(SourceInfo(HomeTv.ID, HomeTv.NAME, isFile = false, plainHttp = false, home = true)) else emptyList()) + sources.map { SourceInfo(it.id, it.name, it.isFile || it.inline, !it.isFile && !it.inline && M3uParser.isPlainHttp(it.link)) } +
+        s.copy(sources = listOf(SourceInfo(HomeTv.ID, HomeTv.NAME, isFile = false, plainHttp = false, home = true)) + sources.map { SourceInfo(it.id, it.name, it.isFile || it.inline, !it.isFile && !it.inline && M3uParser.isPlainHttp(it.link)) } +
             (if (freeOn()) presetSources else emptyList()).map { SourceInfo(it.id, it.name, isFile = false, plainHttp = false, preset = true) })
     }
 
@@ -372,6 +375,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The home server's Live TV channels as a playlist (links resolved only when tuned). */
     private suspend fun loadHomeTv(): M3uResult {
+        if (!homeOn()) throw IOException("Home server: AudioVerse isn't signed in yet. Go to Library → Server, enter your Mac Mini's address (http://192.168.x.x:8096), sign in as AudioVerse and switch on Trusted home Wi-Fi. Then come back and tap Reload.")
         val list = com.jaygordonai.audioverse.app.server.HomeServer.liveChannels(ctx)
             ?: throw IOException("Home server not reachable. At home: is the Mac Mini on? Away: VPN or Cloudflare on?")
         return M3uResult(list.mapIndexed { i, ch -> IptvChannel(i, listOf(ch.number, ch.name).filter { it.isNotBlank() }.joinToString("  "), HomeTv.SCHEME + ch.id, HomeTv.GROUP) }, truncated = false, skipped = 0)

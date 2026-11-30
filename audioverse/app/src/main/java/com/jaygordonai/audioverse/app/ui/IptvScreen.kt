@@ -105,6 +105,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
             dismissButton = { TextButton(onClick = { vm.confirmImport(false) }) { Text("Cancel") } }
         )
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshSources() }
     s.notice?.let { n ->
         androidx.compose.runtime.LaunchedEffect(n) { kotlinx.coroutines.delay(4_000); vm.clearNotice() }
     }
@@ -166,7 +167,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
         val current = s.sources.firstOrNull { it.id == s.selectedId }
         if (current == null) {
             Spacer(Modifier.height(10.dp))
-            if (mine.isEmpty()) AddSourceCard(vm, onDone = {})
+            if (mine.none { !it.home }) AddSourceCard(vm, onDone = {})
             else Text("Pick a playlist above.", color = AV.TextMuted)
             return@Column
         }
