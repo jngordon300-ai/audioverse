@@ -116,11 +116,13 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
     }
     // While a channel plays, the list gets the room: the header and source rows fold into one line.
     var showSources by rememberSaveable { mutableStateOf(false) }
+    val ctx = LocalContext.current
     val compact = s.playing != null && !showSources
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (compact) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${s.sources.firstOrNull { it.id == s.selectedId }?.name ?: "TV"} · ${s.total} channels", color = AV.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = { openTablo(ctx) }) { Text("Tablo ↗", color = AV.Amber, fontSize = 12.sp) }
             TextButton(onClick = { showSources = true }) { Text("Lists ▾", color = AV.Amber, fontSize = 12.sp) }
         }
         if (!compact) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -132,6 +134,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                 )
             }
             if (s.playing != null) TextButton(onClick = { showSources = false }) { Text("Hide ▴", color = AV.Amber) }
+            TextButton(onClick = { openTablo(ctx) }) { Text("Tablo ↗", color = AV.Amber) }
             TextButton(onClick = { adding = true }) { Text("+ Add", color = AV.Amber) }
         }
 
@@ -454,3 +457,23 @@ private fun displayName(context: android.content.Context, uri: Uri): String? = t
         if (c.moveToFirst()) c.getString(0) else null
     }
 } catch (e: Exception) { null }
+
+/**
+ * Opens the official Tablo TV app (4th-gen Tablo): phone launcher, else the Google TV / Onn
+ * (leanback) launcher, else its Play Store page. AudioVerse never handles the Tablo login.
+ */
+internal fun openTablo(c: android.content.Context) {
+    val pkg = TABLO_PACKAGE
+    val pm = c.packageManager
+    val launch = pm.getLaunchIntentForPackage(pkg) ?: pm.getLeanbackLaunchIntentForPackage(pkg)
+    val tries = listOfNotNull(
+        launch,
+        android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")),
+        android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))
+    )
+    for (i in tries) {
+        try { c.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: android.content.ActivityNotFoundException) { }
+    }
+}
+
+internal const val TABLO_PACKAGE = "com.nuvyyo.TabloFAST"

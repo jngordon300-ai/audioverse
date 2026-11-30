@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.16.4-alpha
+## Current build: v0.16.5-alpha
+
+v0.16.5: **Tablo ↗** in the TV tab opens the official Tablo TV app (4th gen, package com.nuvyyo.TabloFAST), on phones and on Google TV / Onn, or its Play Store page if it isn't installed. AudioVerse stores no Tablo login. Tablo channels inside AudioVerse come through Home TV · Emby (Tablo2Plex on the Mac Mini). Council ruling U14, 2026-11-30.
+
+### v0.16.4-alpha
 
 v0.16.4: asks for Android's **local network** permission (Nearby devices) when you connect to a home server address, so newer Android versions let AudioVerse reach Emby / Jellyfin and antenna TV on your Wi-Fi. "Emby / Jellyfin login" label.
 

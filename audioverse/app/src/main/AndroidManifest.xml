@@ -26,6 +26,8 @@
     <!-- "What song is this?": see whether Shazam is installed, and offer Google's "Search a song". -->
     <queries>
         <package android:name="com.shazam.android" />
+        <!-- Tablo TV (4th gen) app: the TV tab's Tablo tile opens it. No Tablo login is ever stored in AudioVerse. -->
+        <package android:name="com.nuvyyo.TabloFAST" />
         <intent><action android:name="com.google.android.googlequicksearchbox.MUSIC_SEARCH" /></intent>
     </queries>
 
