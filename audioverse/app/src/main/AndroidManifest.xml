@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- VPN / Wi-Fi / mobile-data state: decides when the home-server token may use the private http address, and when Data saver turns on. -->
@@ -12,6 +13,10 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- Studio tab only: the mic opens while the Studio is on, after the listener allows it. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Local network access (home server, antenna TV). Android 16 uses NEARBY_WIFI_DEVICES, Android 17 ACCESS_LOCAL_NETWORK.
+         Never used for location; asked only when connecting to a home address. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:targetApi="33" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Runs on phones and on Android TV / Google TV boxes (e.g. Onn 4K): neither a touchscreen nor leanback is required. -->

@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.16.3-alpha
+## Current build: v0.16.4-alpha
+
+v0.16.4: asks for Android's **local network** permission (Nearby devices) when you connect to a home server address, so newer Android versions let AudioVerse reach Emby / Jellyfin and antenna TV on your Wi-Fi. "Emby / Jellyfin login" label.
+
+### v0.16.3-alpha
 
 v0.16.3: the **Home TV · Emby** chip is always shown in TV. Until AudioVerse is signed in to the server (Library → Server) it explains how; after signing in it picks the change up when you return to TV.
 

@@ -1,5 +1,11 @@
 package com.jaygordonai.audioverse.app.ui
 
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +51,19 @@ fun ServerDialog(s: PlayerUi, vm: PlayerViewModel, onClose: () -> Unit) {
     var cfSecret by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val secret = KeyboardOptions(keyboardType = KeyboardType.Password)
+    val ctx = LocalContext.current
+    fun doConnect() {
+        error = null
+        vm.connectServer(home, remote, user, pass, cfId, cfSecret) { err ->
+            pass = ""; cfSecret = ""
+            if (err == null) { editing = false; onClose() }
+            else error = if (err.startsWith("Can't reach") && localPerms().any { ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED })
+                "$err. Android is blocking local-network access: Settings → Apps → AudioVerse → Permissions → Nearby devices → Allow."
+            else err
+        }
+    }
+    // Newer Android asks before an app may reach devices on your home network (local network permission).
+    val askLocal = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { doConnect() }
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -103,7 +122,7 @@ fun ServerDialog(s: PlayerUi, vm: PlayerViewModel, onClose: () -> Unit) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                     OutlinedTextField(remote, { remote = it.trim() }, singleLine = true, label = { Text("Cloudflare: https://media.yourdomain.com") }, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                    Text("Jellyfin login (the password is used once and not saved)", color = AV.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Emby / Jellyfin login (the password is used once and not saved)", color = AV.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     OutlinedTextField(user, { user = it }, singleLine = true, label = { Text("Username") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(pass, { pass = it }, singleLine = true, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(),
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = secret)
@@ -119,13 +138,17 @@ fun ServerDialog(s: PlayerUi, vm: PlayerViewModel, onClose: () -> Unit) {
         },
         confirmButton = {
             if (editing) TextButton(enabled = !s.serverBusy && user.isNotBlank() && (home.isNotBlank() || remote.isNotBlank()), onClick = {
-                error = null
-                vm.connectServer(home, remote, user, pass, cfId, cfSecret) { err ->
-                    pass = ""; cfSecret = ""
-                    if (err == null) { editing = false; onClose() } else error = err
-                }
+                val missing = if (home.isBlank()) emptyList() else localPerms().filter { ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED }
+                if (missing.isNotEmpty()) askLocal.launch(missing.toTypedArray()) else doConnect()
             }) { Text("Connect") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Close") } }
     )
+}
+
+/** Local-network permissions for this Android version (none before Android 13). */
+internal fun localPerms(): List<String> = when {
+    Build.VERSION.SDK_INT >= 37 -> listOf("android.permission.ACCESS_LOCAL_NETWORK")
+    Build.VERSION.SDK_INT >= 33 -> listOf("android.permission.NEARBY_WIFI_DEVICES")
+    else -> emptyList()
 }
