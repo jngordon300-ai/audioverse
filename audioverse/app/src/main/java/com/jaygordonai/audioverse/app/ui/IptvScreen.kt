@@ -173,6 +173,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
         if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
+                    current.home -> "Live TV from your home server (antenna tuners). Each channel uses one tuner while it plays; ✕ frees it."
                     current.id == com.jaygordonai.audioverse.app.iptv.TransmissionTv.ID ->
                         "AudioVerse's own lineup (Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa), built on this device from public lists. Refreshes every 12 h; Reload to rebuild."
                     current.preset -> "Public list, unofficial and community-run: some channels may be offline"
@@ -182,7 +183,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                 color = if (current.plainHttp) AV.Warn else AV.TextMuted, fontSize = 11.sp, modifier = Modifier.weight(1f)
             )
             TextButton(onClick = vm::reload) { Text("Reload", color = AV.Amber, fontSize = 12.sp) }
-            if (!current.preset) TextButton(onClick = { removing = current.id }) { Text("Remove", color = AV.TextMuted, fontSize = 12.sp) }
+            if (!current.preset && !current.home) TextButton(onClick = { removing = current.id }) { Text("Remove", color = AV.TextMuted, fontSize = 12.sp) }
         }
         if (!compact && (s.hiddenAdult > 0 || s.showAdult)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

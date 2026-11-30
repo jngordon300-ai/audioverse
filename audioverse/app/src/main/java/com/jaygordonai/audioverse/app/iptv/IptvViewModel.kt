@@ -42,7 +42,15 @@ private data class IptvSource(val id: Long, val name: String, val link: String, 
 }
 
 /** What the screen may know about a source: never the link itself. */
-data class SourceInfo(val id: Long, val name: String, val isFile: Boolean, val plainHttp: Boolean, val preset: Boolean = false)
+data class SourceInfo(val id: Long, val name: String, val isFile: Boolean, val plainHttp: Boolean, val preset: Boolean = false, val home: Boolean = false)
+
+/** Live TV from the signed-in Emby / Jellyfin server (antenna tuners such as HDHomeRun or a Tablo proxy). */
+object HomeTv {
+    const val ID = -200L
+    const val NAME = "Home TV · Emby"
+    const val SCHEME = "embylive:"
+    const val GROUP = "Antenna · Home server"
+}
 
 /**
  * Free, public, no-login playlists built into the app (https only, nothing secret).
@@ -141,7 +149,18 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         IptvPresets.all.map { IptvSource(it.id, it.name, it.url, isFile = false) }
     private var forceRefresh = false
     private fun freeOn() = settings.getBoolean("free_lists", false)
-    private fun allSources() = sources + if (freeOn()) presetSources else emptyList()
+    private val homeSource = IptvSource(HomeTv.ID, HomeTv.NAME, "embylive://", isFile = false)
+    private fun homeOn() = com.jaygordonai.audioverse.app.server.HomeServer.isConfigured(ctx)
+    private fun allSources() = (if (homeOn()) listOf(homeSource) else emptyList()) + sources + if (freeOn()) presetSources else emptyList()
+    /** No credentials of its own: the home-server login is added as a header by the secure interceptor. */
+    private val homeHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addNetworkInterceptor(com.jaygordonai.audioverse.network.SecureHeaderInterceptor({ com.jaygordonai.audioverse.app.PlayerHolder.auth }))
+            .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    }
+    private var live: com.jaygordonai.audioverse.app.server.HomeServer.LiveStream? = null
+    private var tuneJob: Job? = null
+    private fun releaseTuner() { val l = live ?: return; live = null; kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { com.jaygordonai.audioverse.app.server.HomeServer.closeLive(l) } }
 
     fun setFreeLists(on: Boolean) {
         settings.edit().putBoolean("free_lists", on).apply()
@@ -185,7 +204,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publishSources() = _ui.update { s ->
-        s.copy(sources = sources.map { SourceInfo(it.id, it.name, it.isFile || it.inline, !it.isFile && !it.inline && M3uParser.isPlainHttp(it.link)) } +
+        s.copy(sources = (if (homeOn()) listOf(SourceInfo(HomeTv.ID, HomeTv.NAME, isFile = false, plainHttp = false, home = true)) else emptyList()) + sources.map { SourceInfo(it.id, it.name, it.isFile || it.inline, !it.isFile && !it.inline && M3uParser.isPlainHttp(it.link)) } +
             (if (freeOn()) presetSources else emptyList()).map { SourceInfo(it.id, it.name, isFile = false, plainHttp = false, preset = true) })
     }
 
@@ -325,12 +344,13 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                         src.inline -> M3uParser.parse((store.get(inlineKey(src.id)) ?: "").lineSequence())
                         src.isFile -> readFile(src)
                         src.id == TransmissionTv.ID -> loadTransmission(force = forceRefresh.also { forceRefresh = false })
+                        src.id == HomeTv.ID -> loadHomeTv()
                         else -> fetch(src)
                     }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _ui.update { it.copy(loading = false, error = describe(e)) }
+                _ui.update { it.copy(loading = false, error = if (src.id == HomeTv.ID) homeError(e) else describe(e)) }
                 return@launch
             }
             val showAdult = _ui.value.showAdult
@@ -348,7 +368,14 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun reload() { _ui.value.selectedId?.let { forceRefresh = true; select(it) } }
+    fun reload() { publishSources(); _ui.value.selectedId?.let { forceRefresh = true; select(it) } }
+
+    /** The home server's Live TV channels as a playlist (links resolved only when tuned). */
+    private suspend fun loadHomeTv(): M3uResult {
+        val list = com.jaygordonai.audioverse.app.server.HomeServer.liveChannels(ctx)
+            ?: throw IOException("Home server not reachable. At home: is the Mac Mini on? Away: VPN or Cloudflare on?")
+        return M3uResult(list.mapIndexed { i, ch -> IptvChannel(i, listOf(ch.number, ch.name).filter { it.isNotBlank() }.joinToString("  "), HomeTv.SCHEME + ch.id, HomeTv.GROUP) }, truncated = false, skipped = 0)
+    }
 
     /**
      * Builds Transmission TV from its public sources in parallel, then caches the result for 12 h
@@ -412,6 +439,12 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     private class HttpError(val code: Int) : IOException("HTTP $code")
 
     /** User-facing error text: never includes the link, host or login. */
+    private fun homeError(e: Exception): String = when {
+        e.message?.startsWith("Home server") == true -> e.message!!
+        e.javaClass.simpleName == "HttpFail" -> "The home server refused Live TV. Is Live TV set up in Emby, and does the AudioVerse user have Live TV access?"
+        else -> "Couldn't load Live TV from the home server."
+    }
+
     private fun describe(e: Exception): String = when (e) {
         is HttpError -> when (e.code) {
             401, 403 -> "The provider refused the login (HTTP ${e.code}). Check the link or your subscription."
@@ -447,6 +480,22 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     fun play(ch: IptvChannel) {
         triedHls = false
         _ui.update { u -> u.copy(playing = ch, playError = null, recent = (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8)) }
+        tuneJob?.cancel(); releaseTuner()
+        if (ch.url.startsWith(HomeTv.SCHEME)) {
+            player.stop()
+            tuneJob = viewModelScope.launch {
+                val s = try { com.jaygordonai.audioverse.app.server.HomeServer.openLive(ctx, ch.url.removePrefix(HomeTv.SCHEME)) } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e; null }
+                if (s == null) { _ui.update { it.copy(playError = "The server couldn't tune this channel (all tuners busy, or Live TV unavailable)") }; return@launch }
+                if (_ui.value.playing?.index != ch.index) { kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { com.jaygordonai.audioverse.app.server.HomeServer.closeLive(s) }; return@launch }
+                live = s
+                val item = MediaItem.Builder().setUri(s.url).setMimeType(MimeTypes.APPLICATION_M3U8)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setArtist(ch.group).build()).build()
+                player.setMediaSource(DefaultMediaSourceFactory(OkHttpDataSource.Factory(homeHttp).setUserAgent(UA)).createMediaSource(item))
+                player.prepare(); player.play()
+            }
+            return
+        }
         start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
     }
 
@@ -470,7 +519,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         // Many provider links have no extension; if it isn't a plain TS/MP4 stream, try it as HLS once.
         val parse = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
-        if (ch != null && parse && !triedHls) { triedHls = true; start(ch, forceHls = true); return }
+        if (ch != null && parse && !triedHls && !ch.url.startsWith(HomeTv.SCHEME)) { triedHls = true; start(ch, forceHls = true); return }
         val code = error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
         _ui.update { it.copy(playError = "Can't play this channel ($code)") }
     }
@@ -483,10 +532,11 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         play(list[((if (i < 0) 0 else i + dir) % list.size + list.size) % list.size])
     }
 
-    fun stop() { player.stop(); player.clearMediaItems(); _ui.update { it.copy(playing = null, playError = null) } }
+    fun stop() { tuneJob?.cancel(); player.stop(); player.clearMediaItems(); releaseTuner(); _ui.update { it.copy(playing = null, playError = null) } }
     fun onBackgrounded() = player.pause()
 
     override fun onCleared() {
+        releaseTuner()
         player.release()
         http.dispatcher.executorService.shutdown()
         http.connectionPool.evictAll()

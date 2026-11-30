@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.16.1-alpha
+## Current build: v0.16.2-alpha
+
+v0.16.2: **Home TV · Emby** in the TV tab: live antenna channels from the home server (HDHomeRun today; a 4th-gen Tablo once Tablo2Plex is added to Emby). Appears when AudioVerse is signed in to the server. The server transcodes to H.264/AAC HLS (antenna MPEG-2 doesn't play on most phones); the login travels only as a header (any api_key in server URLs is stripped); the tuner is released when you change channel or press ✕.
+
+### v0.16.1-alpha
 
 v0.16.1: easier channel surfing in **TV**. While a channel plays, the header folds into one line ("Lists ▾") so the channel list gets the room, the list scrolls to the playing channel, and a **Recent** row jumps back to your last channels. Buttons: ◀ CH / CH ▶ / ⛶ full screen. **Full screen:** swipe up or down to change channel, tap for the channel bar, **☰ Channels** opens the list beside the picture without leaving full screen; Back closes it, then leaves full screen.
 

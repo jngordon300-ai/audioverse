@@ -244,6 +244,81 @@ object HomeServer {
         }
     }
 
+    // ---------------- Live TV (Emby / Jellyfin tuners: HDHomeRun, Tablo via a proxy, M3U) ----------------
+
+    data class LiveChannel(val id: String, val number: String, val name: String)
+    data class LiveStream(val url: String, val liveStreamId: String?, val playSessionId: String?)
+
+    /** Finds a working address if the library hasn't been loaded yet this session. */
+    private fun ensureBase(c: Context): String? {
+        base?.let { return it }
+        val p = prefs(c); val id = p.get("server_id") ?: return null
+        if (PlayerHolder.auth?.hasJellyfin != true) return null
+        return pickBase(c, p.get("home"), p.get("remote"), id)?.also { base = it; userId = p.get("user_id") }
+    }
+
+    /** The server's Live TV channels, or null when not signed in / unreachable. */
+    suspend fun liveChannels(c: Context): List<LiveChannel>? = withContext(Dispatchers.IO) {
+        val b = ensureBase(c) ?: return@withContext null
+        val uid = userId ?: return@withContext null
+        val o = api.newCall(Request.Builder().url("$b/LiveTv/Channels?UserId=$uid&EnableImages=false&EnableUserData=false&SortBy=SortName&Limit=2000").build()).execute().use { r ->
+            if (!r.isSuccessful) throw HttpFail(r.code)
+            JSONObject(r.body?.string() ?: "{}")
+        }
+        val items = o.optJSONArray("Items") ?: return@withContext emptyList()
+        List(items.length()) { i -> items.getJSONObject(i) }
+            .map { LiveChannel(it.getString("Id"), it.optString("ChannelNumber", it.optString("Number")), it.optString("Name").ifBlank { "Channel" }) }
+            .sortedWith(compareBy({ it.number.substringBefore('.').toIntOrNull() ?: 9999 }, { it.number.substringAfter('.', "0").toIntOrNull() ?: 0 }, { it.name }))
+    }
+
+    /**
+     * Tunes a channel: the server opens the tuner and hands back an H.264/AAC HLS address
+     * (antenna MPEG-2 isn't playable on most phones). The login never goes in the URL:
+     * any api_key the server adds is removed, and the token travels as a header.
+     */
+    suspend fun openLive(c: Context, channelId: String): LiveStream? = withContext(Dispatchers.IO) {
+        val b = ensureBase(c) ?: return@withContext null
+        val uid = userId ?: return@withContext null
+        val dev = PlayerHolder.auth?.deviceId ?: "audioverse"
+        val bitrate = if (effectiveSaver) 4_000_000 else 12_000_000
+        val profile = JSONObject()
+            .put("MaxStreamingBitrate", bitrate)
+            .put("DirectPlayProfiles", org.json.JSONArray())
+            .put("TranscodingProfiles", org.json.JSONArray().put(JSONObject().put("Container", "ts").put("Type", "Video").put("Protocol", "hls")
+                .put("VideoCodec", "h264").put("AudioCodec", "aac").put("Context", "Streaming").put("MaxAudioChannels", "2")))
+        val body = JSONObject().put("UserId", uid).put("DeviceProfile", profile).put("AutoOpenLiveStream", true).put("MaxStreamingBitrate", bitrate)
+        val info = api.newCall(Request.Builder()
+            .url("$b/Items/$channelId/PlaybackInfo?UserId=$uid&AutoOpenLiveStream=true&IsPlayback=true&MaxStreamingBitrate=$bitrate")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
+            if (!r.isSuccessful) throw HttpFail(r.code)
+            JSONObject(r.body?.string() ?: "{}")
+        }
+        val ms = info.optJSONArray("MediaSources")?.optJSONObject(0) ?: return@withContext null
+        val msId = ms.optString("Id"); val ls = ms.optString("LiveStreamId").ifBlank { null }
+        val session = info.optString("PlaySessionId").ifBlank { null }
+        val path = ms.optString("TranscodingUrl").ifBlank {
+            "/Videos/$channelId/master.m3u8?MediaSourceId=$msId&DeviceId=$dev&VideoCodec=h264&AudioCodec=aac&MaxStreamingBitrate=$bitrate&TranscodingMaxAudioChannels=2" +
+                (ls?.let { "&LiveStreamId=$it" } ?: "") + (session?.let { "&PlaySessionId=$it" } ?: "")
+        }
+        LiveStream(stripKey(if (path.startsWith("http")) path else b + (if (path.startsWith("/")) "" else "/") + path), ls, session)
+    }
+
+    /** Frees the tuner (a Tablo or HDHomeRun has only a few). Best effort. */
+    suspend fun closeLive(s: LiveStream?) = withContext(Dispatchers.IO) {
+        val b = base ?: return@withContext
+        try {
+            s?.playSessionId?.let { api.newCall(Request.Builder().url("$b/Videos/ActiveEncodings?PlaySessionId=$it").delete().build()).execute().close() }
+            s?.liveStreamId?.let { api.newCall(Request.Builder().url("$b/LiveStreams/Close?LiveStreamId=$it").post(ByteArray(0).toRequestBody()).build()).execute().close() }
+        } catch (_: Exception) { }
+    }
+
+    /** Removes api_key / ApiKey / X-Emby-Token query parameters (unit tested). */
+    fun stripKey(url: String): String {
+        val q = url.indexOf('?'); if (q < 0) return url
+        val kept = url.substring(q + 1).split('&').filter { p -> val k = p.substringBefore('=').lowercase(); k != "api_key" && k != "apikey" && k != "x-emby-token" && p.isNotEmpty() }
+        return url.substring(0, q) + if (kept.isEmpty()) "" else "?" + kept.joinToString("&")
+    }
+
     private class HttpFail(val code: Int) : IOException()
 
     private fun pages(b: String, types: String, fields: String, sort: String, each: (JSONObject) -> Unit) {

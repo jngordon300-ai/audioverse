@@ -75,3 +75,14 @@ class BookshelfNameTest {
         assertTrue(Bookshelf.idOf("content://x/1") != Bookshelf.idOf("content://x/2"))
     }
 }
+
+class HomeTvKeyTest {
+    @Test fun apiKeysAreStrippedFromStreamUrls() {
+        val s = com.jaygordonai.audioverse.app.server.HomeServer
+        assertEquals("http://10.0.0.2:8096/videos/1/master.m3u8?MediaSourceId=a&PlaySessionId=b",
+            s.stripKey("http://10.0.0.2:8096/videos/1/master.m3u8?MediaSourceId=a&api_key=SECRET&PlaySessionId=b"))
+        assertEquals("http://h/x", s.stripKey("http://h/x?ApiKey=SECRET"))
+        assertEquals("http://h/x?a=1", s.stripKey("http://h/x?a=1&X-Emby-Token=SECRET"))
+        assertTrue(!s.stripKey("http://h/x?API_KEY=s&b=2").contains("s&"))
+    }
+}
