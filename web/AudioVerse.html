@@ -112,7 +112,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
-    <div class="foot">Browser edition · v0.16<br>Runs locally. Nothing is uploaded.</div>
+    <div class="foot">Browser edition · v0.17<br>Runs locally. Nothing is uploaded.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -278,7 +278,7 @@ const S = {
   radio: { cat: "featured", q: "" },
   queue: [], qi: -1,
   // IPTV links are session-only (Council U29): nothing with a login is ever written to browser storage.
-  tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0 },
+  tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0, recent: [], lists: false },
   dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0, queues: [[], []], autopilot: false, group: null },
   watch: { yt: null, video: null }
 };
@@ -427,6 +427,12 @@ function pauseOthers(who){
   if (who !== "dj") DJ.pauseAll();
 }
 document.addEventListener("keydown", e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== "range";
+  if (S.tab === "tv" && S.tv.playing && !typing && !$("#modal").innerHTML) {
+    if (["ArrowUp", "PageUp", "ChannelUp"].includes(e.key)) { e.preventDefault(); tvStep(1); return; }
+    if (["ArrowDown", "PageDown", "ChannelDown"].includes(e.key)) { e.preventDefault(); tvStep(-1); return; }
+    if (e.key === "f" || e.key === "F") { const v = $("#tvVideo"); if (v) (document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen?.())?.catch?.(() => {}); return; }
+  }
   if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); $("#bPlay").click(); }
 });
 
@@ -478,7 +484,7 @@ function parseM3U(text){
 }
 async function tvSelect(id){
   const src = [TRANSMISSION].concat(PRESETS, S.tv.sources).find(s => s.id === id); if (!src) return;
-  Object.assign(S.tv, { sel: id, loading: true, err: "", channels: [], group: null, q: "" }); render();
+  Object.assign(S.tv, { sel: id, loading: true, err: "", channels: [], group: null, q: "", recent: S.tv.sel === id ? S.tv.recent : [] }); render();
   try {
     if (src.transmission) {
       const all = S.tv.txCache || (S.tv.txCache = await buildTransmission());
@@ -505,7 +511,8 @@ async function tvSelect(id){
 let hls = null, mts = null;
 function tvStop(){ try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
 function tvPlay(ch){
-  S.tv.playing = ch; render();
+  S.tv.playing = ch; S.tv.recent = [ch].concat(S.tv.recent.filter(c => c.i !== ch.i)).slice(0, 8); render();
+  requestAnimationFrame(() => document.querySelector("#main .item.on[data-act=tvplay]")?.scrollIntoView({ block: "nearest" }));
   const v = $("#tvVideo"); tvStop(); pauseOthers("tv");
   const url = ch.url, isTs = /\.ts(\?|$)/i.test(url), isHls = /\.m3u8(\?|$)/i.test(url);
   const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
@@ -1162,7 +1169,18 @@ const VIEWS = {
     const T = S.tv; const mine = T.sources, cur = [TRANSMISSION].concat(PRESETS, mine).find(s => s.id === T.sel);
     const groups = {}; T.channels.forEach(c => groups[c.group] = (groups[c.group] || 0) + 1);
     const vis = tvVisible(); S.tvItems = vis;
-    return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div><button data-act="tvadd">+ Add playlist</button></div>
+    const compact = T.playing && !T.lists;
+    const recent = T.recent.length > 1 ? `<div class="mut" style="font-size:12px">Recent</div><div class="chips">${T.recent.map((c, k) => `<span class="chip ${T.playing?.i === c.i ? "on" : ""}" data-act="tvrecent" data-n="${k}">${esc(c.name)}</span>`).join("")}</div>` : "";
+    const player = `<div style="${T.playing ? "" : "display:none"}"><div id="tvSlot"></div>
+        <div class="row"><b class="grow">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span>
+        <button data-act="tvprev" title="Previous channel (↓)">◀ CH</button><button data-act="tvnext" title="Next channel (↑)">CH ▶</button><button data-act="tvfull" title="Full screen (F)">⛶</button><button class="icon" data-act="tvstop" title="Stop">✕</button></div>
+        <div class="mut" style="font-size:11px">↑ / ↓ change channel · F full screen</div></div>`;
+    if (compact) return `<div class="row"><div class="grow mut" style="font-size:13px">${esc(cur?.name || "TV")} · ${T.channels.length} channels</div><button class="link" data-act="tvlists" data-k="1">Lists ▾</button></div>
+      ${player}${recent}
+      <input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
+      <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
+      <div class="list">${vis.slice(0, 3000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
+    return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<button data-act="tvadd">+ Add playlist</button></div>
       ${mine.length ? `<div class="mut" style="font-size:12px">Your playlists</div><div class="chips">${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>` : ""}
       ${T.freeOn ? `<div class="row mut" style="font-size:12px"><span class="grow">Free channels (no login, third-party)</span><button class="link" data-act="tvfree" data-k="0">Turn off</button></div>
       <div class="chips">${[TRANSMISSION].concat(PRESETS).map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>`
@@ -1170,9 +1188,7 @@ const VIEWS = {
       ${cur ? `<div class="row mut" style="font-size:12px"><span class="grow">${cur.transmission ? "AudioVerse's own lineup, built in this browser from public lists: Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa." : cur.preset ? "Public, unofficial, community-run list: some channels will be offline." : "This session only. Close the tab and it's gone."}</span>
         <button class="link" data-act="tvreload">Reload</button>${cur.preset ? "" : '<button class="link" data-act="tvremove">Remove</button>'}</div>` : ""}
       ${T.hidden || T.showAdult ? `<div class="row mut" style="font-size:12px"><span class="grow">${T.showAdult ? "Adult channels shown" : T.hidden + " adult channels hidden"}</span><button class="link" data-act="tvadult">${T.showAdult ? "Hide" : "Show"}</button></div>` : ""}
-      <div style="${T.playing ? "" : "display:none"}"><div id="tvSlot"></div>
-        <div class="row"><b class="grow">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span>
-        <button class="icon" data-act="tvprev">◀</button><button class="icon" data-act="tvnext">▶</button><button class="icon" data-act="tvstop">✕</button></div></div>
+      ${player}${recent}
       ${T.err ? `<div class="card warn">${esc(T.err)}</div>` : ""}
       ${T.channels.length ? `<input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
         <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
@@ -1617,6 +1633,9 @@ document.addEventListener("click", e => {
     case "tvadult": S.tv.showAdult = !S.tv.showAdult; store.set("av.tv.adult", S.tv.showAdult); tvSelect(S.tv.sel); break;
     case "tvgroup": S.tv.group = k || null; render(); break;
     case "tvplay": tvPlay(S.tvItems[i]); break;
+    case "tvrecent": tvPlay(S.tv.recent[n]); break;
+    case "tvlists": S.tv.lists = k === "1"; render(); break;
+    case "tvfull": { const v = $("#tvVideo"); v?.requestFullscreen?.()?.catch?.(() => {}); break; }
     case "tvprev": tvStep(-1); break; case "tvnext": tvStep(1); break;
     case "tvstop": tvStop(); { const v = $("#tvVideo"); v && (v.pause(), v.removeAttribute("src"), v.load()); } S.tv.playing = null; render(); break;
     case "tvadd": modal(`<h3>Add a playlist</h3>
