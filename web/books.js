@@ -4,7 +4,7 @@
 const BOOK_EXT = new Set(["epub", "pdf"]);
 const BK = {
   list: [], folders: [], scanning: "", needsReconnect: false,
-  filter: "all", groupMode: "", group: null, q: "", details: null,
+  filter: "all", groupMode: "", group: null, q: "", details: null, selecting: false, sel: new Set(),
   state: store.get("av.books.state", {}), shelves: store.get("av.books.shelves", []), meta: {}
 };
 const bkKey = b => b.path + "|" + b.size;
@@ -169,7 +169,8 @@ function coverHtml(b){
 }
 function bookCard(b, i){
   const st = bkState(b);
-  return `<div class="bk" data-bk="details" data-i="${i}" title="${esc(b.title)}"><div class="cv">${coverHtml(b)}<span class="fmt">${b.format.toUpperCase()}</span>${st.fav ? '<span class="fav">★</span>' : ""}</div>
+  const picked = BK.selecting && BK.sel.has(bkKey(b));
+  return `<div class="bk ${picked ? "picked" : ""}" data-bk="details" data-i="${i}" title="${esc(b.title)}"><div class="cv">${coverHtml(b)}<span class="fmt">${b.format.toUpperCase()}</span>${st.fav ? '<span class="fav">★</span>' : ""}${BK.selecting ? `<span class="tick">${picked ? "✓" : ""}</span>` : ""}</div>
     ${st.prog > 0 ? `<div class="pb"><i style="width:${Math.max(2, st.prog * 100)}%;${st.prog >= .99 ? "background:#7BD88F" : ""}"></i></div>` : ""}
     <div class="bt">${esc(b.title)}</div>${b.author ? `<div class="ba">${esc(b.author)}</div>` : ""}</div>`;
 }
@@ -197,13 +198,16 @@ VIEWS.books = function(){
   const cont = BK.list.filter(b => { const s = bkState(b); return s.last && s.prog < .99; }).sort((a, b) => bkState(b).last - bkState(a).last).slice(0, 12); BK.cont = cont;
   const ne = BK.list.filter(b => b.format === "epub").length;
   return `<div class="row"><div class="grow"><h2>Bookshelf</h2><div class="sub ${BK.scanning ? "amber" : ""}">${esc(BK.scanning || `${BK.list.length} books · ${ne} EPUB · ${BK.list.length - ne} PDF`)}</div></div>
-      <button data-bk="open">Open a book</button><button data-bk="add">+ Add books folder</button><button data-bk="folders">Folders</button></div>
+      ${BK.list.length ? `<button data-bk="selmode" class="${BK.selecting ? "pri" : ""}">${BK.selecting ? "Done" : "Select"}</button>` : ""}<button data-bk="open">Open a book</button><button data-bk="add">+ Add books folder</button><button data-bk="folders">Folders</button></div>
+    ${BK.selecting ? `<div class="card selbar"><b>${BK.sel.size} selected</b><span class="mut" style="font-size:12px">Tap covers to pick books</span><span class="grow"></span>
+      <button data-bk="selall">Select all shown</button><button data-bk="selnone">Clear</button>
+      <button class="pri" data-bk="bulkshelf" ${BK.sel.size ? "" : "disabled"}>Shelves…</button><button data-bk="bulkfav" ${BK.sel.size ? "" : "disabled"}>★ Favorite</button><button data-bk="bulkdone" ${BK.sel.size ? "" : "disabled"}>Mark finished</button></div>` : ""}
     ${BK.needsReconnect ? '<div class="card">Your book folders need permission again in this browser session. <button class="pri" data-bk="reconnect">Reconnect</button></div>' : ""}
     ${!BK.list.length && !BK.scanning ? `<div class="card"><b>Your EPUBs and PDFs, as a bookshelf</b><div class="mut" style="font-size:13px;margin:6px 0">Pick the folders that hold your books and magazines (Documents, Downloads, an external drive). Covers are read here in the browser; your files never leave this computer.</div><button class="pri" data-bk="add">Add a books folder</button></div>` : ""}
     <input type="search" id="bookQ" placeholder="Search title, author, folder" value="${esc(BK.q)}">
     <div class="chips">${[["all", "All"], ["epub", "EPUB"], ["pdf", "PDF · Magazines"], ["fav", "★ Favorites"], ["done", "Finished"]].map(([k, l]) => `<span class="chip ${BK.filter === k ? "on" : ""}" data-bk="filter" data-k="${k}">${l}</span>`).join("")}</div>
     <div class="chips">${[["", "Covers"], ["folder", "Folders"], ["author", "Authors"], ["shelf", "Shelves"]].map(([k, l]) => `<span class="chip ${BK.groupMode === k ? "on" : ""}" data-bk="gmode" data-k="${k}">${l}</span>`).join("")}</div>
-    ${cont.length && !BK.groupMode && BK.filter === "all" && !q ? `<h3>Continue reading</h3><div class="bgrid crow">${cont.map((b, i) => bookCard(b, i).replace('data-bk="details"', 'data-bk="cont"')).join("")}</div><h3>All books</h3>` : ""}
+    ${cont.length && !BK.groupMode && BK.filter === "all" && !q && !BK.selecting ? `<h3>Continue reading</h3><div class="bgrid crow">${cont.map((b, i) => bookCard(b, i).replace('data-bk="details"', 'data-bk="cont"')).join("")}</div><h3>All books</h3>` : ""}
     ${BK.group != null ? `<div class="row"><button class="link" data-bk="ungroup">‹ Back</button><b>${esc(BK.group)}</b></div>` : ""}
     ${body}`;
 };
@@ -220,6 +224,20 @@ function bookModal(b){
     <div class="row"><input type="text" id="newShelf" maxlength="30" placeholder="New shelf (e.g. Magazines)" class="grow"><button data-bk="shelfnew">Add</button></div>
     <div class="row" style="justify-content:flex-end;margin-top:8px"><button data-act="close">Close</button></div>`);
 }
+/** Put many books on (or take them off) shelves in one go. */
+function bulkShelfModal(){
+  const picked = BK.list.filter(b => BK.sel.has(bkKey(b)));
+  const count = s => picked.filter(b => bkState(b).shelves.includes(s)).length;
+  modal(`<h3>Shelves for ${picked.length} ${picked.length === 1 ? "book" : "books"}</h3>
+    <div class="mut" style="font-size:12px;margin-bottom:6px">Add puts every selected book on the shelf; Remove takes them off. A book can sit on several shelves.</div>
+    <div class="list" style="max-height:300px">${BK.shelves.map((s, i) => { const n = count(s);
+      return `<div class="item"><div class="grow"><div class="t">${esc(s)}</div><div class="d">${n === picked.length ? "All selected books are here" : n ? `${n} of ${picked.length} already here` : "None of them yet"}</div></div>
+        <button data-bk="bshadd" data-i="${i}" ${n === picked.length ? "disabled" : ""}>Add</button><button data-bk="bshrm" data-i="${i}" ${n ? "" : "disabled"}>Remove</button></div>`; }).join("") || '<div class="mut">No shelves yet. Create one below.</div>'}</div>
+    <div class="row"><input type="text" id="bulkShelf" maxlength="30" placeholder="New shelf (e.g. Magazines, Jazz, School)" class="grow"><button data-bk="bshnew">Create and add</button></div>
+    <div class="row" style="justify-content:flex-end;margin-top:8px"><button data-act="close">Done</button></div>`);
+}
+function bulkApply(fn){ BK.list.filter(b => BK.sel.has(bkKey(b))).forEach(b => fn(bkState(b))); bkSave(); }
+
 function foldersModal(){
   modal(`<h3>Book folders</h3><div class="list">${BK.folders.map((f, i) => `<div class="item"><span class="grow">${esc(f)}</span><button class="link warn" data-bk="rmfolder" data-i="${i}">Remove</button></div>`).join("") || '<div class="mut">No folders yet.</div>'}</div>
     ${BK.shelves.length ? `<b>Shelves</b><div class="list">${BK.shelves.map((s, i) => `<div class="item"><span class="grow">${esc(s)}</span><button class="link warn" data-bk="rmshelf" data-i="${i}">Delete shelf</button></div>`).join("")}</div>` : ""}
@@ -242,7 +260,21 @@ document.addEventListener("click", e => {
     case "gmode": BK.groupMode = k; BK.group = null; render(); break;
     case "group": BK.group = BK.groupNames[i]; render(); break;
     case "ungroup": BK.group = null; render(); break;
-    case "details": bookModal(BK.shown[i]); break;
+    case "details": {
+      const b = BK.shown[i]; if (!b) break;
+      if (BK.selecting) { const k = bkKey(b); BK.sel.has(k) ? BK.sel.delete(k) : BK.sel.add(k); render(); } else bookModal(b);
+      break; }
+    case "selmode": BK.selecting = !BK.selecting; BK.sel.clear(); render(); break;
+    case "selall": (BK.shown || []).forEach(b => BK.sel.add(bkKey(b))); render(); break;
+    case "selnone": BK.sel.clear(); render(); break;
+    case "bulkshelf": bulkShelfModal(); break;
+    case "bulkfav": { const all = BK.list.filter(b => BK.sel.has(bkKey(b))).every(b => bkState(b).fav); bulkApply(st => st.fav = !all); render(); break; }
+    case "bulkdone": bulkApply(st => st.prog = 1); render(); break;
+    case "bshadd": { const sh = BK.shelves[i]; bulkApply(st => { if (!st.shelves.includes(sh)) st.shelves.push(sh); }); bulkShelfModal(); render(); break; }
+    case "bshrm": { const sh = BK.shelves[i]; bulkApply(st => st.shelves = st.shelves.filter(x => x !== sh)); bulkShelfModal(); render(); break; }
+    case "bshnew": { const sh = $("#bulkShelf").value.trim().slice(0, 30); if (!sh) break;
+      if (!BK.shelves.includes(sh)) { BK.shelves.push(sh); store.set("av.books.shelves", BK.shelves); }
+      bulkApply(st => { if (!st.shelves.includes(sh)) st.shelves.push(sh); }); bulkShelfModal(); render(); break; }
     case "cont": openBook(BK.cont[i]); break;
     case "read": modal(""); openBook(BK.details); break;
     case "favt": { const st = bkState(BK.details); st.fav = !st.fav; bkSave(); bookModal(BK.details); render(); break; }
