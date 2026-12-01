@@ -1,17 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- VPN / Wi-Fi / mobile-data state: decides when the home-server token may use the private http address, and when Data saver turns on. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Music library: audio files only (no photos, video or documents). -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Studio tab only: the mic opens while the Studio is on, after the listener allows it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Local network access (home server, antenna TV). Android 16 uses NEARBY_WIFI_DEVICES, Android 17 ACCESS_LOCAL_NETWORK.
+         Never used for location; asked only when connecting to a home address. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:targetApi="33" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+    <!-- Runs on phones and on Android TV / Google TV boxes (e.g. Onn 4K): neither a touchscreen nor leanback is required. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- "What song is this?": see whether Shazam is installed, and offer Google's "Search a song". -->
+    <queries>
+        <package android:name="com.shazam.android" />
+        <!-- Tablo TV (4th gen) app: the TV tab's Tablo tile opens it. No Tablo login is ever stored in AudioVerse. -->
+        <package android:name="com.nuvyyo.TabloFAST" />
+        <intent><action android:name="com.google.android.googlequicksearchbox.MUSIC_SEARCH" /></intent>
+    </queries>
 
     <application
         android:label="@string/app_name"
+        android:icon="@drawable/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -21,10 +44,41 @@
 
         <activity
             android:name=".MainActivity"
+            android:label="@string/launcher_name"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- "Open with" / default player for music files (MP3, FLAC, Opus, M4A, WAV…) and M3U playlists.
+                 Local files only (content:// and file://); web links are not claimed. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="application/x-flac" />
+                <data android:mimeType="application/x-mpegurl" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+            </intent-filter>
+            <!-- "Open with" / default player for videos (MP4, MKV, WebM…). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <!-- Share a list of IPTV links (text) or an M3U / .txt file to AudioVerse. Always confirmed in the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 
