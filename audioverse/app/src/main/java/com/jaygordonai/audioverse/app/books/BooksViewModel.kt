@@ -72,6 +72,7 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
 
     fun createShelf(name: String) {
         val n = name.trim().take(30).ifEmpty { return }
+        if (n.equals(com.jaygordonai.audioverse.app.guide.UserGuide.SHELF, ignoreCase = true)) return // the built-in guide shelf
         val s = (_ui.value.shelves + n).distinct().sorted()
         Bookshelf.saveShelves(ctx, s); _ui.update { it.copy(shelves = s) }
     }

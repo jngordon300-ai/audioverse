@@ -11,6 +11,7 @@
 | UI secrets | Token fields are masked, held in memory only (not saved instance state) and cleared after use. "Forget saved login" wipes them. |
 | Permissions | Internet, wake lock, foreground media service, notifications, and music/audio files only (READ_MEDIA_AUDIO) for the local library. Videos are opened one at a time through the system picker (no video permission). No photos, documents, location, contacts or microphone. |
 | Video exports | Segments are written to Movies/AudioVerse via MediaStore; temp files in app storage are deleted after each export. The ffmpeg script single-quotes the source name and sanitises output names, so a file name cannot inject shell commands. Cut lists (names and times) stay on the phone. |
+| User guide (v0.17) | Bundled Markdown in `assets/guide`, readable by anyone who installs the APK. Rendered as native Compose text: no WebView, no JavaScript, no network; images are dropped and links show as plain text, never tappable. `UserGuideTest` fails the build if a chapter contains a web address, IP, email, key, token or IPTV playlist link. Only files inside `assets/guide` can be opened. |
 | Media session | Only this app and trusted system controllers (lock screen, Bluetooth, Android Auto) can connect. |
 | Bit-perfect | Query only. Never switched on in this build (full-scale output risk, Council U23). |
 | CI | Workflow permission `contents: read`. Optional debug keystore comes from a repository secret and is deleted after the build. The wrapper jar is validated by setup-gradle. |

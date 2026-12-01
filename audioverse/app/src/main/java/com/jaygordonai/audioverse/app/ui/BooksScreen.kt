@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jaygordonai.audioverse.app.books.Book
 import com.jaygordonai.audioverse.app.books.BooksViewModel
+import com.jaygordonai.audioverse.app.guide.UserGuide
 import com.jaygordonai.audioverse.app.theme.AV
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,6 +74,7 @@ private val coverCache = LruCache<String, Bitmap>(120)
 /**
  * The Bookshelf: EPUBs and PDFs from folders you pick, as a cover grid. Filter by type,
  * favorites or finished; group by folder, author or your own shelves; continue where you left off.
+ * The built-in AudioVerse guide sits on its own shelf at the top (and under Shelves).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -89,8 +92,17 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var manage by remember { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::addFolder) }
+    val ctx = LocalContext.current
+    // A dozen small bundled Markdown files: cheap to list once, and ready at once after a rotation.
+    val guide = remember { UserGuide.chapters(ctx) }
+    var guideAt by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    DisposableEffect(reading != null) { onImmersive(reading != null); onDispose { onImmersive(false) } }
+    DisposableEffect(reading != null || guideAt != null) { onImmersive(reading != null || guideAt != null); onDispose { onImmersive(false) } }
+
+    guideAt?.let { at ->
+        GuideReader(guide, at, onClose = { guideAt = null })
+        return
+    }
 
     reading?.let { b ->
         val open = st.books.firstOrNull { it.id == b.id } ?: b
@@ -111,7 +123,9 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
         else -> emptyList()
     }
     val groups = if (groupMode != null && group == null) base.flatMap { b -> keysOf(b).map { it to b } }.groupBy({ it.first }, { it.second }).toSortedMap(String.CASE_INSENSITIVE_ORDER) else null
-    val shown = if (groupMode != null && group != null) base.filter { group in keysOf(it) } else base
+    val guideShelfOpen = groupMode == "SHELF" && group == GUIDE_SHELF
+    val shown = if (guideShelfOpen) emptyList() else if (groupMode != null && group != null) base.filter { group in keysOf(it) } else base
+    val topShelves = !selecting && groupMode == null && filter == "ALL" && q.isEmpty()
     val continueReading = st.books.filter { it.lastOpened > 0 && it.progress < 0.99f }.sortedByDescending { it.lastOpened }.take(12)
 
     LazyVerticalGrid(
@@ -158,22 +172,47 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
                     }
                     if (sel.isEmpty()) Text("Tap covers to pick books. Tip: filter or open a folder first, then Select all shown.", color = AV.TextMuted, fontSize = 11.sp)
                 }
-                if (!selecting && continueReading.isNotEmpty() && groupMode == null && filter == "ALL" && q.isEmpty()) {
+                if (topShelves && guide.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(GUIDE_SHELF, color = AV.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("${guide.size} chapters · built in", color = AV.TextMuted, fontSize = 12.sp)
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(guide.size, key = { "guide:" + guide[it].file }) { i -> GuideCover(guide[i], Modifier.width(96.dp)) { guideAt = i } }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (topShelves && continueReading.isNotEmpty()) {
                     Text("Continue reading", color = AV.Text, fontWeight = FontWeight.SemiBold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(continueReading, key = { it.id }) { b -> BookCard(b, Modifier.width(96.dp), onOpen = { vm.opened(b.id); reading = b }, onLong = { details = b.id }) }
                     }
                     Spacer(Modifier.height(4.dp))
+                }
+                if (topShelves && st.books.isNotEmpty() && (guide.isNotEmpty() || continueReading.isNotEmpty())) {
                     Text("All books", color = AV.Text, fontWeight = FontWeight.SemiBold)
                 }
                 if (group != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { group = null }) { Text("‹ Back", color = AV.Amber) }
                     Text(group!!, color = AV.Text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text("${shown.size}", color = AV.TextMuted, fontSize = 12.sp)
+                    Text("${if (guideShelfOpen) guide.size else shown.size}", color = AV.TextMuted, fontSize = 12.sp)
                 }
             }
         }
         if (groups != null) {
+            if (groupMode == "SHELF" && guide.isNotEmpty() && q.isEmpty()) item(key = "guide-shelf-row", span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AV.Surface).clickable { group = GUIDE_SHELF }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    guide.take(3).forEach { c -> GuideCover(c, Modifier.width(34.dp), compact = true) { group = GUIDE_SHELF } }
+                    Column(Modifier.weight(1f)) {
+                        Text(GUIDE_SHELF, color = AV.Text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${guide.size} chapters · built in", color = AV.TextMuted, fontSize = 12.sp)
+                    }
+                    Text("›", color = AV.TextMuted, fontSize = 18.sp)
+                }
+            }
             items(groups.entries.toList(), key = { "g:" + it.key }, span = { GridItemSpan(maxLineSpan) }) { (name, list) ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AV.Surface).clickable { group = name }.padding(10.dp),
@@ -187,6 +226,8 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
                     Text("›", color = AV.TextMuted, fontSize = 18.sp)
                 }
             }
+        } else if (guideShelfOpen) {
+            items(guide.size, key = { "guide:" + guide[it].file }) { i -> GuideCover(guide[i], Modifier.fillMaxWidth()) { guideAt = i } }
         } else {
             if (shown.isEmpty() && st.books.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text("Nothing here.", color = AV.TextMuted) }
             items(shown, key = { it.id }) { b ->
@@ -355,3 +396,6 @@ private fun size(bytes: Long): String = when {
     bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
     else -> "${bytes / 1024} KB"
 }
+
+/** Name of the built-in shelf that holds the user guide. */
+internal const val GUIDE_SHELF = UserGuide.SHELF
