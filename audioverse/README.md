@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.16.5-alpha
+## Current build: v0.16.6-alpha
+
+v0.16.6: **Books → Select** (or long-press a cover): pick many books, then **Shelves…** to add or remove them from shelves in one go (or create a shelf and add them), plus bulk ★ Favorite and Mark finished. **Video:** the picker also offers MKV files labelled as Matroska, and if the phone can't decode a file's audio (DTS, TrueHD, some AC-3) or video, AudioVerse says so and suggests Emby or VLC instead of playing silently.
+
+### v0.16.5-alpha
 
 v0.16.5: **Tablo ↗** in the TV tab opens the official Tablo TV app (4th gen, package com.nuvyyo.TabloFAST), on phones and on Google TV / Onn, or its Play Store page if it isn't installed. AudioVerse stores no Tablo login. Tablo channels inside AudioVerse come through Home TV · Emby (Tablo2Plex on the Mac Mini). Council ruling U14, 2026-11-30.
 

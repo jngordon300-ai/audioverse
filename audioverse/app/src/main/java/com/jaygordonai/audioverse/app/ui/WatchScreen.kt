@@ -203,7 +203,7 @@ private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boo
                     Text("Play a video from your phone", color = AV.Text, fontWeight = FontWeight.SemiBold)
                     Text("You pick one file at a time. AudioVerse can't see your other videos or photos.", color = AV.TextMuted, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { pick.launch(arrayOf("video/*")) }) { Text(if (v.uri == null) "Open a video" else "Open another") }
+                        Button(onClick = { pick.launch(arrayOf("video/*", "video/x-matroska", "application/x-matroska")) }) { Text(if (v.uri == null) "Open a video" else "Open another") }
                         OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("+ Add video folder", color = AV.Amber) }
                     }
                     Text("Folders can be on the phone, an SD card or a USB drive (e.g. a T5). Videos inside show below.", color = AV.TextMuted, fontSize = 11.sp)

@@ -80,5 +80,12 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
         Bookshelf.saveShelves(ctx, s); _ui.update { it.copy(shelves = s) }
         update { list -> list.map { it.copy(shelves = it.shelves - name) } }
     }
+    // ---- many books at once (Select mode)
+    private fun editMany(ids: Set<String>, f: (Book) -> Book) = update { list -> list.map { if (it.id in ids) f(it) else it } }
+    fun addToShelf(ids: Set<String>, shelf: String) = editMany(ids) { it.copy(shelves = it.shelves + shelf) }
+    fun removeFromShelf(ids: Set<String>, shelf: String) = editMany(ids) { it.copy(shelves = it.shelves - shelf) }
+    fun setFavorite(ids: Set<String>, on: Boolean) = editMany(ids) { it.copy(favorite = on) }
+    fun markFinished(ids: Set<String>) = editMany(ids) { it.copy(progress = 1f) }
+
     fun toggleShelf(id: String, shelf: String) = edit(id) { if (shelf in it.shelves) it.copy(shelves = it.shelves - shelf) else it.copy(shelves = it.shelves + shelf) }
 }

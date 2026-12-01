@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -78,6 +79,10 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
     val st by vm.ui.collectAsStateWithLifecycle()
     var reading by remember { mutableStateOf<Book?>(null) }
     var details by remember { mutableStateOf<String?>(null) }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var sel by remember { mutableStateOf(setOf<String>()) }
+    var bulkShelves by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = selecting && reading == null) { selecting = false; sel = emptySet() }
     var filter by rememberSaveable { mutableStateOf("ALL") }
     var groupMode by rememberSaveable { mutableStateOf<String?>(null) } // FOLDER / AUTHOR / SHELF
     var group by rememberSaveable { mutableStateOf<String?>(null) }
@@ -121,6 +126,7 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
                         Text("Bookshelf", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = AV.Text)
                         Text(st.scanning ?: "${st.books.size} books · ${st.books.count { it.format == "epub" }} EPUB · ${st.books.count { it.format == "pdf" }} PDF", color = AV.TextMuted, fontSize = 13.sp)
                     }
+                    if (st.books.isNotEmpty()) TextButton(onClick = { selecting = !selecting; sel = emptySet() }) { Text(if (selecting) "Done" else "Select", color = AV.Amber, fontWeight = if (selecting) FontWeight.Bold else FontWeight.Normal) }
                     TextButton(onClick = { manage = true }) { Text("Folders", color = AV.Amber) }
                     TextButton(onClick = { pickFolder.launch(null) }) { Text("+ Add", color = AV.Amber) }
                 }
@@ -136,7 +142,23 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
                 )
                 ChipRow(listOf("ALL" to "All", "EPUB" to "EPUB", "PDF" to "PDF · Magazines", "FAVS" to "★ Favorites", "DONE" to "Finished"), filter) { filter = it }
                 ChipRow(listOf("NONE" to "Covers", "FOLDER" to "Folders", "AUTHOR" to "Authors", "SHELF" to "Shelves"), groupMode ?: "NONE") { groupMode = if (it == "NONE") null else it; group = null }
-                if (continueReading.isNotEmpty() && groupMode == null && filter == "ALL" && q.isEmpty()) {
+                if (selecting) Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AV.Surface).border(1.dp, AV.Amber, RoundedCornerShape(14.dp)).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${sel.size} selected", color = AV.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { sel = sel + shown.map { it.id } }) { Text("Select all shown", color = AV.Amber, fontSize = 12.sp) }
+                        TextButton(onClick = { sel = emptySet() }) { Text("Clear", color = AV.TextMuted, fontSize = 12.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(enabled = sel.isNotEmpty(), onClick = { bulkShelves = true }) { Text("Shelves…") }
+                        TextButton(enabled = sel.isNotEmpty(), onClick = { val all = st.books.filter { it.id in sel }.all { it.favorite }; vm.setFavorite(sel, !all) }) { Text("★ Favorite", color = AV.Amber) }
+                        TextButton(enabled = sel.isNotEmpty(), onClick = { vm.markFinished(sel) }) { Text("Mark finished", color = AV.Amber) }
+                    }
+                    if (sel.isEmpty()) Text("Tap covers to pick books. Tip: filter or open a folder first, then Select all shown.", color = AV.TextMuted, fontSize = 11.sp)
+                }
+                if (!selecting && continueReading.isNotEmpty() && groupMode == null && filter == "ALL" && q.isEmpty()) {
                     Text("Continue reading", color = AV.Text, fontWeight = FontWeight.SemiBold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(continueReading, key = { it.id }) { b -> BookCard(b, Modifier.width(96.dp), onOpen = { vm.opened(b.id); reading = b }, onLong = { details = b.id }) }
@@ -167,7 +189,11 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
             }
         } else {
             if (shown.isEmpty() && st.books.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text("Nothing here.", color = AV.TextMuted) }
-            items(shown, key = { it.id }) { b -> BookCard(b, Modifier.fillMaxWidth(), onOpen = { details = b.id }, onLong = { vm.toggleFavorite(b.id) }) }
+            items(shown, key = { it.id }) { b ->
+                BookCard(b, Modifier.fillMaxWidth(), picked = if (selecting) b.id in sel else null,
+                    onOpen = { if (selecting) sel = if (b.id in sel) sel - b.id else sel + b.id else details = b.id },
+                    onLong = { if (!selecting) { selecting = true; sel = setOf(b.id) } else sel = if (b.id in sel) sel - b.id else sel + b.id })
+            }
         }
     }
 
@@ -216,6 +242,39 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
         )
     }
 
+    if (bulkShelves) {
+        val picked = st.books.filter { it.id in sel }
+        var newShelf by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { bulkShelves = false },
+            title = { Text("Shelves for ${picked.size} " + if (picked.size == 1) "book" else "books") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item { Text("Add puts every selected book on the shelf; Remove takes them off. A book can sit on several shelves.", color = AV.TextMuted, fontSize = 12.sp) }
+                    items(st.shelves) { sh ->
+                        val n = picked.count { sh in it.shelves }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(sh, color = AV.Text, fontWeight = FontWeight.Medium)
+                                Text(when (n) { picked.size -> "All selected books are here"; 0 -> "None of them yet"; else -> "$n of ${picked.size} already here" }, color = AV.TextMuted, fontSize = 11.sp)
+                            }
+                            TextButton(enabled = n < picked.size, onClick = { vm.addToShelf(sel, sh) }) { Text("Add", color = if (n < picked.size) AV.Amber else AV.TextMuted) }
+                            TextButton(enabled = n > 0, onClick = { vm.removeFromShelf(sel, sh) }) { Text("Remove", color = if (n > 0) AV.Warn else AV.TextMuted) }
+                        }
+                    }
+                    if (st.shelves.isEmpty()) item { Text("No shelves yet. Create one below.", color = AV.TextMuted) }
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = newShelf, onValueChange = { newShelf = it.take(30) }, singleLine = true, placeholder = { Text("New shelf (e.g. Magazines)") }, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { val n = newShelf.trim(); if (n.isNotEmpty()) { vm.createShelf(n); vm.addToShelf(sel, n); newShelf = "" } }) { Text("Create\nand add", color = AV.Amber, fontSize = 12.sp) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { bulkShelves = false }) { Text("Done") } }
+        )
+    }
+
     if (manage) {
         AlertDialog(
             onDismissRequest = { manage = false },
@@ -249,10 +308,15 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookCard(b: Book, modifier: Modifier, onOpen: () -> Unit, onLong: () -> Unit) {
+private fun BookCard(b: Book, modifier: Modifier, picked: Boolean? = null, onOpen: () -> Unit, onLong: () -> Unit) {
     Column(modifier.combinedClickable(onClick = onOpen, onLongClick = onLong), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box {
-            Cover(b, Modifier.fillMaxWidth())
+            Cover(b, Modifier.fillMaxWidth().then(if (picked == true) Modifier.border(3.dp, AV.Amber, RoundedCornerShape(8.dp)) else Modifier))
+            if (picked != null) Box(
+                Modifier.align(Alignment.BottomEnd).padding(5.dp).size(24.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(if (picked) AV.Amber else Color(0xAA000000)).border(2.dp, if (picked) AV.Amber else Color.White, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center
+            ) { if (picked) Text("✓", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
             if (b.favorite) Text("★", color = AV.Amber, fontSize = 16.sp, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
             Text(b.format.uppercase(), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xAA000000)).padding(horizontal = 4.dp, vertical = 1.dp))

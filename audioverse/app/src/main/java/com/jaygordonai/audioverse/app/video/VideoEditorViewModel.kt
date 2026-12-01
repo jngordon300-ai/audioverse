@@ -92,6 +92,18 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
         setSeekParameters(SeekParameters.EXACT) // frame-accurate marks
         addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) = _ui.update { it.copy(isPlaying = isPlaying) }
+            /** MKV movies often carry DTS / TrueHD / AC-3 audio; if this phone can't decode any audio track, say so instead of playing silently. */
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+                fun names(gs: List<androidx.media3.common.Tracks.Group>) = gs.flatMap { g -> (0 until g.length).map { codecName(g.getTrackFormat(it).sampleMimeType) } }.distinct().joinToString(", ")
+                val msg = when {
+                    video.isNotEmpty() && video.none { it.isSupported } -> "This phone can't decode the video in this file (${names(video)}). Play it through Emby, which converts it on the Mac Mini, or in VLC."
+                    audio.isNotEmpty() && audio.none { it.isSupported } -> "Playing without sound: this phone can't decode the audio (${names(audio)}). Play it through Emby, which converts it on the Mac Mini, or in VLC."
+                    else -> null
+                }
+                if (msg != null) _ui.update { it.copy(message = msg) }
+            }
             override fun onPlayerError(error: PlaybackException) = _ui.update {
                 it.copy(message = "Can't play this video (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})")
             }
@@ -321,4 +333,17 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
         exportJob?.cancel()
         player.release()
     }
+}
+
+/** Friendly codec names for player messages. */
+internal fun codecName(mime: String?): String = when (mime) {
+    androidx.media3.common.MimeTypes.AUDIO_AC3 -> "Dolby Digital (AC-3)"
+    androidx.media3.common.MimeTypes.AUDIO_E_AC3, androidx.media3.common.MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital Plus"
+    androidx.media3.common.MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
+    androidx.media3.common.MimeTypes.AUDIO_DTS, androidx.media3.common.MimeTypes.AUDIO_DTS_HD, androidx.media3.common.MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
+    androidx.media3.common.MimeTypes.VIDEO_H265 -> "HEVC (H.265)"
+    androidx.media3.common.MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
+    androidx.media3.common.MimeTypes.VIDEO_AV1 -> "AV1"
+    null -> "unknown"
+    else -> mime.substringAfter('/').uppercase()
 }
