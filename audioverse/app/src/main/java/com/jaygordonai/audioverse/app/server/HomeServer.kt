@@ -86,7 +86,7 @@ object HomeServer {
 
     /** A plain-http home address may only be used while the transport policy allows it. */
     private fun homeUsable(home: String?): Boolean =
-        home != null && (home.startsWith("https://") || com.jaygordonai.audioverse.network.PrivateTransportPolicy.plainHttpAllowed())
+        home != null && (home.startsWith("https://") || com.jaygordonai.audioverse.network.PrivateTransportPolicy.plainHttpAllowed(host(home)))
 
     // ---------------- Links ----------------
 
@@ -134,7 +134,7 @@ object HomeServer {
             cfClientId = newCf, cfClientSecret = newSecret, privateHost = homeUrl?.let(::host)
         ))
         if (remoteUrl == null && homeUrl != null && !homeUsable(homeUrl))
-            return@withContext "To sign in over the home address, turn on your VPN, or switch on Trusted home Wi-Fi while on your home network"
+            return@withContext "To sign in over the home address, turn on Tailscale and use the Mac Mini's 100.x address, or switch on Trusted home Wi-Fi while on your home network"
         val base = pickBase(c, homeUrl, remoteUrl, expectId = null) ?: return@withContext "Can't reach the server on either address"
         val dev = PlayerHolder.auth?.deviceId ?: "audioverse"
         val req = Request.Builder().url("$base/Users/AuthenticateByName")
@@ -207,7 +207,7 @@ object HomeServer {
         val b = pickBase(c, home, remote, serverId)
         base = b; userId = p.get("user_id")
         if (b == null) return@withContext ServerLibrary(emptyList(), emptyList(), status.copy(error =
-            if (home != null && !homeUsable(home) && remote == null) "Home address needs your VPN on (or Trusted home Wi-Fi switched on)"
+            if (home != null && !homeUsable(home) && remote == null) "Home address needs Tailscale on with the Mac Mini's 100.x address (or Trusted home Wi-Fi switched on)"
             else "Server not reachable. At home: is the Mac Mini on? Away: is the VPN on, or is Cloudflare set up?"))
         val via = if (b == home) "home network / VPN" else "Cloudflare"
         try {

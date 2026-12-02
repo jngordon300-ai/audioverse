@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Council ruling U26: plain-http token sends need a VPN (or the trusted-Wi-Fi opt-in). */
+/** Council ruling U26: plain-http token sends need a VPN that carries the host (or the trusted-Wi-Fi opt-in). */
 class HeaderPolicyTest {
     private val cfg = AuthConfig(
         jellyfinHost = "media.example.com", jellyfinToken = "tok", tunnelHost = "media.example.com",
@@ -33,15 +33,40 @@ class HeaderPolicyTest {
         assertEquals(setOf("CF-Access-Client-Id", "CF-Access-Client-Secret", "Authorization", "X-Emby-Token"), h.keys)
     }
 
-    @Test fun policyNeedsVpnOrTrustedWifi() {
-        PrivateTransportPolicy.vpnActive = false; PrivateTransportPolicy.onWifi = true; PrivateTransportPolicy.trustHomeWifi = false
-        assertEquals(false, PrivateTransportPolicy.plainHttpAllowed())
-        PrivateTransportPolicy.trustHomeWifi = true
-        assertEquals(true, PrivateTransportPolicy.plainHttpAllowed())
-        PrivateTransportPolicy.onWifi = false
-        assertEquals(false, PrivateTransportPolicy.plainHttpAllowed())
-        PrivateTransportPolicy.vpnActive = true
-        assertEquals(true, PrivateTransportPolicy.plainHttpAllowed())
-        PrivateTransportPolicy.vpnActive = false; PrivateTransportPolicy.trustHomeWifi = false
+    @Test fun policyNeedsAVpnThatCarriesTheHostOrTrustedWifi() {
+        val tailscale = listOf(VpnRoute("100.64.0.0/10"))
+        try {
+            PrivateTransportPolicy.setVpn(false); PrivateTransportPolicy.onWifi = true; PrivateTransportPolicy.trustHomeWifi = false
+            assertEquals(false, PrivateTransportPolicy.plainHttpAllowed("100.101.102.103"))
+            PrivateTransportPolicy.trustHomeWifi = true
+            assertEquals(true, PrivateTransportPolicy.plainHttpAllowed("100.101.102.103"))
+            PrivateTransportPolicy.onWifi = false
+            assertEquals(false, PrivateTransportPolicy.plainHttpAllowed("100.101.102.103"))
+            PrivateTransportPolicy.setVpn(true, tailscale)
+            assertEquals(true, PrivateTransportPolicy.plainHttpAllowed("100.101.102.103"))
+        } finally {
+            PrivateTransportPolicy.setVpn(false); PrivateTransportPolicy.onWifi = false; PrivateTransportPolicy.trustHomeWifi = false
+        }
+    }
+
+    @Test fun anyVpnIsNoLongerEnough() {
+        // The reported gap: a commercial VPN (full tunnel, LAN bypassed) on public Wi-Fi with the
+        // saved address at 192.168.x. Before the fix this sent the token over plain http.
+        try {
+            PrivateTransportPolicy.setVpn(true, listOf(VpnRoute("0.0.0.0/0"), VpnRoute("::/0")))
+            assertEquals(false, PrivateTransportPolicy.plainHttpAllowed("192.168.1.50"))
+            assertEquals(false, PrivateTransportPolicy.plainHttpAllowed("100.101.102.103"))
+            val lan = AuthConfig(jellyfinHost = "media.example.com", jellyfinToken = "tok", privateHost = "192.168.1.50")
+            assertTrue(SecureHeaderInterceptor.headersFor(lan, false, "192.168.1.50",
+                PrivateTransportPolicy.plainHttpAllowed("192.168.1.50")).isEmpty())
+        } finally {
+            PrivateTransportPolicy.setVpn(false)
+        }
+    }
+
+    @Test fun vpnOffClearsRoutes() {
+        PrivateTransportPolicy.setVpn(false, listOf(VpnRoute("100.64.0.0/10")))
+        assertEquals(false, PrivateTransportPolicy.vpnCarries("100.101.102.103"))
+        assertEquals(false, PrivateTransportPolicy.vpnActive)
     }
 }

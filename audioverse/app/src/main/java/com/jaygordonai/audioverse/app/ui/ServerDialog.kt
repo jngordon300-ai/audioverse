@@ -90,7 +90,7 @@ fun ServerDialog(s: PlayerUi, vm: PlayerViewModel, onClose: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("Trusted home Wi-Fi", color = AV.Text)
                         Text(
-                            "Off (safer): the home http address is used only while your VPN is on. On: also on any Wi-Fi. " +
+                            "Off (safer): the home http address is used only when it is a Tailscale / Meshnet 100.x address and that VPN is carrying it. On: also on any Wi-Fi. " +
                                 "Only turn on if you use the home address without a VPN, and never on public Wi-Fi.",
                             color = if (st.trustHomeWifi) AV.Warn else AV.TextMuted, fontSize = 11.sp
                         )

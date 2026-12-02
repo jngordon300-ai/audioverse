@@ -3,7 +3,7 @@
 | Area | Decision |
 |------|----------|
 | Server credentials | Jellyfin token and Cloudflare Access service token are encrypted with an AES-256-GCM key held in the Android Keystore. Only ciphertext reaches SharedPreferences. |
-| Transport | Credentials are attached only as headers, by a network interceptor that checks the host on every hop (including redirects): over HTTPS, or (v0.12) over plain http **only** to the saved private-network IP **and only while Android reports a VPN** (or the user turned on *Trusted home Wi-Fi*, default off, and is on Wi-Fi). Otherwise the request carries no credentials. The server-ID probe is an accident guard, not authentication. No `api_key` or token in URLs, ever. |
+| Transport | Credentials are attached only as headers, by a network interceptor that checks the host on every hop (including redirects): over HTTPS, or (v0.12) over plain http **only** to the saved private-network IP **and only while the active VPN actually routes that IP into its tunnel**: the IP must be a mesh address (Tailscale / Meshnet `100.64.0.0/10`, Tailscale `fd7a:115c:a1e0::/48`) and the VPN's own routing table must carry it through a mesh route, not a catch-all ("any VPN is on" no longer counts, because a commercial VPN on public Wi-Fi lets LAN traffic bypass the tunnel). The other way is *Trusted home Wi-Fi* (default off) while on Wi-Fi. Otherwise the request carries no credentials. The server-ID probe is an accident guard, not authentication. No `api_key` or token in URLs, ever. |
 | Certificates | Only system CAs are trusted. User-installed CAs are ignored. |
 | Cleartext | Allowed because many radio and IPTV streams are HTTP-only. No credentials go over HTTP except the home-server token to the private IP under the VPN rule above. |
 | Backup | `allowBackup=false` plus data-extraction rules exclude all app data from cloud backup and device transfer. |
@@ -44,6 +44,7 @@
 | Presets & search (v0.11) | EQ presets are numbers only, kept in the existing sound prefs. Search runs on the phone over the loaded library; nothing is sent anywhere. Folder paths are read from MediaStore's relative path and the picked folders, and shown only in the app. |
 
 | Phase 1 (v0.12) | `PrivateTransportPolicy` (VPN / trusted-Wi-Fi) with unit tests, including a replayed-server-ID case. Emby: `X-Emby-Token` header added alongside Jellyfin's `Authorization`. Free TV lists are off until the user opts in. Browser edition: IPTV links are never written to storage, and links saved by older versions are wiped on load. The static site ships security headers (CSP with `frame-ancestors 'none'`, nosniff, Permissions-Policy). The public `gate-latest` APK is held behind the `PUBLISH_APK` repo variable. |
+| Phase 1 fix | VPN rule tightened: `VpnMesh` checks the VPN network's routes (LinkProperties) and only trusts mesh addresses carried by a mesh route; excluded routes win. Home-LAN addresses (192.168/16, 10/8, 172.16/12) over a VPN now need Trusted home Wi-Fi. Unit tests cover commercial full-tunnel, split-tunnel and LAN-bypass cases. |
 
 ## Known follow-ups
 - Station `WHUR World (HD2)` uses the same stream URL as `WHUR 96.3` in the catalog; check the HD2 URL.

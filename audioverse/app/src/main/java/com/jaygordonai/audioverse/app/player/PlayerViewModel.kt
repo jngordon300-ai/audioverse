@@ -260,26 +260,52 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Keeps the http-token policy (VPN / Wi-Fi) and the mobile-data saver current.
+    // Keeps the http-token policy (VPN routes / Wi-Fi) and the mobile-data saver current.
     private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private fun watchNetwork() {
         HomeServer.loadTrust(ctx)
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
-                val wasVpn = com.jaygordonai.audioverse.network.PrivateTransportPolicy.vpnActive
-                com.jaygordonai.audioverse.network.PrivateTransportPolicy.vpnActive = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
-                com.jaygordonai.audioverse.network.PrivateTransportPolicy.onWifi = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
-                HomeServer.metered = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                // VPN just came up and the server wasn't reachable: try again.
-                if (!wasVpn && com.jaygordonai.audioverse.network.PrivateTransportPolicy.vpnActive && _ui.value.server.error != null) mainHandler.post { scheduleRescan(1_500) }
+                publishTransport(network, caps, try { cm.getLinkProperties(network) } catch (_: Exception) { null })
+            }
+            override fun onLinkPropertiesChanged(network: android.net.Network, lp: android.net.LinkProperties) {
+                val caps = try { cm.getNetworkCapabilities(network) } catch (_: Exception) { null } ?: return
+                publishTransport(network, caps, lp)
             }
             override fun onLost(network: android.net.Network) {
-                com.jaygordonai.audioverse.network.PrivateTransportPolicy.vpnActive = false
+                com.jaygordonai.audioverse.network.PrivateTransportPolicy.setVpn(false)
                 com.jaygordonai.audioverse.network.PrivateTransportPolicy.onWifi = false
             }
         }
         try { cm.registerDefaultNetworkCallback(cb); netCallback = cb } catch (_: Exception) { }
+    }
+
+    /**
+     * Publishes the default network's VPN flag together with that same network's routes, so
+     * the policy can check that the VPN actually carries the home server's mesh address.
+     * Without link properties the routes are empty and the VPN path stays closed (fail closed).
+     */
+    private fun publishTransport(network: android.net.Network, caps: android.net.NetworkCapabilities, lp: android.net.LinkProperties?) {
+        val policy = com.jaygordonai.audioverse.network.PrivateTransportPolicy
+        val wasVpn = policy.vpnActive
+        val isVpn = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+        val routes = if (!isVpn || lp == null) emptyList() else lp.routes.mapNotNull { r ->
+            val dest = r.destination ?: return@mapNotNull null
+            val addr = dest.address?.hostAddress ?: return@mapNotNull null
+            com.jaygordonai.audioverse.network.VpnRoute(
+                prefix = "$addr/${dest.prefixLength}",
+                // Throw / unreachable routes carve traffic OUT of the tunnel. RouteInfo.getType()
+                // is public from API 33, the same release that let VPN apps exclude routes;
+                // before that every VPN route is a tunnel route.
+                excluded = android.os.Build.VERSION.SDK_INT >= 33 && r.type != android.net.RouteInfo.RTN_UNICAST
+            )
+        }
+        policy.setVpn(isVpn, routes)
+        policy.onWifi = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+        HomeServer.metered = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        // VPN just came up and the server wasn't reachable: try again.
+        if (!wasVpn && isVpn && _ui.value.server.error != null) mainHandler.post { scheduleRescan(1_500) }
     }
 
     fun setServerAutoSaver(on: Boolean) { HomeServer.setAutoSaver(ctx, on); _ui.update { it.copy(server = it.server.copy(autoSaver = on)) } }
