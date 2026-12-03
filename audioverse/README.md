@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.16.6-alpha
+## Current build: v0.16.7-alpha
+
+v0.16.7: the home-server library is **saved on the phone**. If the server can't be reached or the connection drops mid-load, AudioVerse keeps showing your saved library instead of an empty one, and each page of the download is retried up to 3 times. The saved copy holds titles and item IDs only, in app-private storage, and is deleted on Sign out. Your sign-in and addresses were already saved (encrypted); nothing needs re-entering after a failed load: tap Reload library.
+
+### v0.16.6-alpha
 
 v0.16.6: **Books → Select** (or long-press a cover): pick many books, then **Shelves…** to add or remove them from shelves in one go (or create a shelf and add them), plus bulk ★ Favorite and Mark finished. **Video:** the picker also offers MKV files labelled as Matroska, and if the phone can't decode a file's audio (DTS, TrueHD, some AC-3) or video, AudioVerse says so and suggests Emby or VLC instead of playing silently.
 

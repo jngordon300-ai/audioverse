@@ -163,6 +163,7 @@ object HomeServer {
 
     /** Signs out: revokes the token on the server, then wipes everything saved here. */
     suspend fun disconnect(c: Context) = withContext(Dispatchers.IO) {
+        try { cacheFile(c).delete() } catch (_: Exception) { }
         base?.let { b -> try { api.newCall(Request.Builder().url("$b/Sessions/Logout").post(ByteArray(0).toRequestBody()).build()).execute().close() } catch (_: Exception) { } }
         base = null; userId = null
         prefs(c).clearAll()
@@ -206,9 +207,9 @@ object HomeServer {
         onProgress("Looking for your home server…")
         val b = pickBase(c, home, remote, serverId)
         base = b; userId = p.get("user_id")
-        if (b == null) return@withContext ServerLibrary(emptyList(), emptyList(), status.copy(error =
+        if (b == null) return@withContext fromCache(c, status, serverId,
             if (home != null && !homeUsable(home) && remote == null) "Home address needs your VPN on (or Trusted home Wi-Fi switched on)"
-            else "Server not reachable. At home: is the Mac Mini on? Away: is the VPN on, or is Cloudflare set up?"))
+            else "Server not reachable. At home: is the Mac Mini on, and are you on its Wi-Fi? Away: is Cloudflare set up?")
         val via = if (b == home) "home network / VPN" else "Cloudflare"
         try {
             val name = api.newCall(Request.Builder().url("$b/System/Info/Public").build()).execute().use { JSONObject(it.body?.string() ?: "{}").optString("ServerName") }
@@ -234,13 +235,14 @@ object HomeServer {
                     else listOfNotNull(o.optString("Type").takeIf { it.isNotBlank() }, o.optInt("ProductionYear").takeIf { it > 0 }?.toString()).joinToString(" · ")
                 videos += ServerVideo(Uri.parse("$SCHEME://video/$id"), o.optString("Name").ifBlank { "Untitled" }, sub)
             }
+            saveCache(c, serverId, name, tracks, videos)
             ServerLibrary(tracks, videos, status.copy(serverName = name, via = via, songs = tracks.size, videos = videos.size))
         } catch (e: HttpFail) {
-            ServerLibrary(emptyList(), emptyList(), status.copy(via = via, error =
-                if (e.code == 401) "The server signed this phone out. Connect again." else "The server answered HTTP ${e.code}"))
+            if (e.code == 401) ServerLibrary(emptyList(), emptyList(), status.copy(via = via, error = "The server signed this phone out. Connect again."))
+            else fromCache(c, status.copy(via = via), serverId, "The server answered HTTP ${e.code}")
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            ServerLibrary(emptyList(), emptyList(), status.copy(via = via, error = "Lost the connection while loading"))
+            fromCache(c, status.copy(via = via), serverId, "Lost the connection while loading")
         }
     }
 
@@ -321,17 +323,53 @@ object HomeServer {
 
     private class HttpFail(val code: Int) : IOException()
 
+    // ---------------- saved library: shown at once next time and whenever the server can't be reached ----------------
+    // Lives in app-private storage; holds titles and server item IDs only (no addresses, no login).
+    private fun cacheFile(c: Context) = java.io.File(c.filesDir, "server_library.json")
+
+    private fun saveCache(c: Context, serverId: String, name: String, tracks: List<Track>, videos: List<ServerVideo>) {
+        try {
+            val t = org.json.JSONArray(); tracks.forEach { x ->
+                t.put(org.json.JSONArray().put(x.uri.lastPathSegment).put(x.title).put(x.artist).put(x.album).put(x.durationMs).put(x.trackNumber)) }
+            val v = org.json.JSONArray(); videos.forEach { x -> v.put(org.json.JSONArray().put(x.uri.lastPathSegment).put(x.name).put(x.sub)) }
+            val tmp = java.io.File(c.filesDir, "server_library.tmp")
+            tmp.writeText(JSONObject().put("server", serverId).put("name", name).put("at", System.currentTimeMillis()).put("t", t).put("v", v).toString())
+            tmp.renameTo(cacheFile(c))
+        } catch (_: Exception) { }
+    }
+
+    private fun fromCache(c: Context, status: ServerStatus, serverId: String, why: String): ServerLibrary {
+        val o = try { JSONObject(cacheFile(c).readText()) } catch (_: Exception) { null }
+        if (o == null || o.optString("server") != serverId) return ServerLibrary(emptyList(), emptyList(), status.copy(error = why))
+        val tracks = ArrayList<Track>(); val ta = o.optJSONArray("t") ?: org.json.JSONArray()
+        for (i in 0 until ta.length()) { val a = ta.getJSONArray(i); val id = a.getString(0)
+            tracks += Track(id = trackId(id), uri = Uri.parse("$SCHEME://audio/$id"), title = a.optString(1), artist = a.optString(2), album = a.optString(3),
+                durationMs = a.optLong(4), trackNumber = a.optInt(5), folder = "Home server") }
+        val videos = ArrayList<ServerVideo>(); val va = o.optJSONArray("v") ?: org.json.JSONArray()
+        for (i in 0 until va.length()) { val a = va.getJSONArray(i); videos += ServerVideo(Uri.parse("$SCHEME://video/${a.getString(0)}"), a.optString(1), a.optString(2)) }
+        val age = (System.currentTimeMillis() - o.optLong("at")) / 3_600_000
+        return ServerLibrary(tracks, videos, status.copy(serverName = o.optString("name"), songs = tracks.size, videos = videos.size,
+            error = "$why. Showing your saved library (${if (age < 1) "under an hour" else "$age h"} old); it plays when the server is reachable."))
+    }
+
     private fun pages(b: String, types: String, fields: String, sort: String, each: (JSONObject) -> Unit) {
         val uid = userId ?: throw HttpFail(401)
         var start = 0
         while (start < 60_000) {
             val url = "$b/Users/$uid/Items?IncludeItemTypes=$types&Recursive=true&Fields=$fields&SortBy=$sort" +
                 "&StartIndex=$start&Limit=2000&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true"
-            val o = api.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                if (!r.isSuccessful) throw HttpFail(r.code)
-                JSONObject(r.body?.string() ?: "{}")
+            var o: JSONObject? = null
+            for (attempt in 1..3) {
+                try {
+                    o = api.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                        if (!r.isSuccessful) throw HttpFail(r.code)
+                        JSONObject(r.body?.string() ?: "{}")
+                    }
+                    break
+                } catch (e: HttpFail) { if (e.code in 400..499 || attempt == 3) throw e; Thread.sleep(800L * attempt) }
+                catch (e: IOException) { if (attempt == 3) throw e; Thread.sleep(800L * attempt) }
             }
-            val items = o.optJSONArray("Items") ?: break
+            val items = o?.optJSONArray("Items") ?: break
             for (i in 0 until items.length()) each(items.getJSONObject(i))
             start += items.length()
             if (items.length() < 2000 || start >= o.optInt("TotalRecordCount", start)) break
