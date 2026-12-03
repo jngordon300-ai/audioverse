@@ -6,7 +6,11 @@ Personal audiophile and DJ platform for Android (Samsung Galaxy S26 Ultra + Gala
 
 Architecture: *AudioVerse — Architecture Plan v1.2* (claude.ai doc). Engine: AndroidX Media3, with libVLC as a fallback backend later on.
 
-## Current build: v0.16.7-alpha
+## Current build: v0.16.8-alpha
+
+v0.16.8: **Home TV keeps playing through hiccups.** Segment loads are retried, falling behind live jumps back to live, and a dropped stream re-tunes quietly up to 3 times ("Reconnecting… 1/3") instead of stopping with an error.
+
+### v0.16.7-alpha
 
 v0.16.7: the home-server library is **saved on the phone**. If the server can't be reached or the connection drops mid-load, AudioVerse keeps showing your saved library instead of an empty one, and each page of the download is retried up to 3 times. The saved copy holds titles and item IDs only, in app-private storage, and is deleted on Sign out. Your sign-in and addresses were already saved (encrypted); nothing needs re-entering after a failed load: tap Reload library.
 

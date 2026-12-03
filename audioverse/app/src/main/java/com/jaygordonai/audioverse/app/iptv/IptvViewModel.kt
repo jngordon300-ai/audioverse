@@ -138,7 +138,10 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         .build().apply {
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) = _ui.update { it.copy(isPlaying = isPlaying) }
-                override fun onPlaybackStateChanged(state: Int) = _ui.update { it.copy(buffering = state == Player.STATE_BUFFERING) }
+                override fun onPlaybackStateChanged(state: Int) {
+                    _ui.update { it.copy(buffering = state == Player.STATE_BUFFERING, playError = if (state == Player.STATE_READY) null else it.playError) }
+                    if (state == Player.STATE_READY) homeRetries = 0
+                }
                 override fun onPlayerError(error: PlaybackException) = onError(error)
             })
         }
@@ -485,9 +488,17 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         triedHls = false
         _ui.update { u -> u.copy(playing = ch, playError = null, recent = (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8)) }
         tuneJob?.cancel(); releaseTuner()
-        if (ch.url.startsWith(HomeTv.SCHEME)) {
+        if (ch.url.startsWith(HomeTv.SCHEME)) { homeRetries = 0; tuneHome(ch); return }
+        start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
+    }
+
+    private var homeRetries = 0
+    /** Opens a Home TV channel on the server (tuner + live conversion) and plays it. */
+    private fun tuneHome(ch: IptvChannel, delayMs: Long = 0) {
+            tuneJob?.cancel(); releaseTuner()
             player.stop()
             tuneJob = viewModelScope.launch {
+                if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
                 val s = try { com.jaygordonai.audioverse.app.server.HomeServer.openLive(ctx, ch.url.removePrefix(HomeTv.SCHEME)) } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e; null }
                 if (s == null) { _ui.update { it.copy(playError = "The server couldn't tune this channel (all tuners busy, or Live TV unavailable)") }; return@launch }
@@ -495,12 +506,12 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 live = s
                 val item = MediaItem.Builder().setUri(s.url).setMimeType(MimeTypes.APPLICATION_M3U8)
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setArtist(ch.group).build()).build()
-                player.setMediaSource(DefaultMediaSourceFactory(OkHttpDataSource.Factory(homeHttp).setUserAgent(UA)).createMediaSource(item))
+                // Live conversion on the Mac can lag a moment: retry segment loads instead of failing on the first hiccup.
+                player.setMediaSource(DefaultMediaSourceFactory(OkHttpDataSource.Factory(homeHttp).setUserAgent(UA))
+                    .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(10))
+                    .createMediaSource(item))
                 player.prepare(); player.play()
             }
-            return
-        }
-        start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
     }
 
     private fun start(ch: IptvChannel, forceHls: Boolean) {
@@ -524,6 +535,16 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         val parse = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
         if (ch != null && parse && !triedHls && !ch.url.startsWith(HomeTv.SCHEME)) { triedHls = true; start(ch, forceHls = true); return }
+        if (ch != null && ch.url.startsWith(HomeTv.SCHEME)) {
+            // Fell behind the live edge: jump back to live instead of stopping.
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { player.seekToDefaultPosition(); player.prepare(); return }
+            // A dropped live stream (network hiccup, server restarted the conversion): re-tune quietly, up to 3 times.
+            if (homeRetries < 3) {
+                homeRetries++
+                _ui.update { it.copy(playError = "Reconnecting… ($homeRetries/3)") }
+                tuneHome(ch, delayMs = 1200L * homeRetries); return
+            }
+        }
         val code = error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
         _ui.update { it.copy(playError = "Can't play this channel ($code)") }
     }
