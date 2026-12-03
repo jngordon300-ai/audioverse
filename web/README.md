@@ -8,7 +8,7 @@
 |-----|-------|
 | Library | **+ Add music folder** (your Music folder, an external drive). Chrome/Edge remember folders; click **Reconnect folders** on the next visit. Titles and artists come from file and folder names (Artist/Album/01 Title.flac or "Artist - Title"). Playlists and Favorites saved in this browser. |
 | Radio | Same Transmission catalog as the phone app. |
-| TV | The six free lists built in, plus your own link / pasted list / .m3u file. HLS and MPEG-TS via bundled hls.js and mpegts.js. Adult groups hidden unless shown. |
+| TV | **Home TV · Emby (v0.19):** sign in to your Emby or Jellyfin server and watch its Live TV (Tablo antenna through Tablo2Plex, Gamma through the Xtream Tuner plugin). Channels in number order, auto-retry and re-tune up to 3 times on a dropout, the tuner is released on ✕ / channel change / tab close, and the channel list is saved when "Remember" is ticked (token only, never the password). Works from the downloaded file at home (http://192.168.86.193:8096) or from AudioVerse on your own domain (see `home-proxy/`). The six free lists built in, plus your own link / pasted list / .m3u file. HLS and MPEG-TS via bundled hls.js and mpegts.js. Adult groups hidden unless shown. |
 | DJ | **DJ Pro (v0.14)**, same layout as the app: scrolling waveforms with beat grid, BPM found in the browser, SYNC (tempo + beats), vinyl platter (drag to scratch / rewind; VINYL off = scrub / bend; mouse wheel nudges), tempo ±8 % (pitch moves with tempo, like vinyl), 8 hot cues saved per song, IN/OUT and 1-2-4-8 beat loops, GAIN / HIGH / MID / LOW / FILTER / ECHO, channel faders with meters, master limiter, crossfader with curves and timed fades, browser with Load A / B, 8-pad sampler. Live stations play on a deck without waveform, EQ or FX. |
 | Watch | Music TV (YouTube no-cookie), videos from your folders or any video file. |
 
@@ -21,3 +21,5 @@
 **Privacy:** scripts are all inside the file (Content-Security-Policy blocks any other script source). Nothing is uploaded. Saved in this browser: playlists, settings, folder permissions, and an IPTV link only if you tick "Remember" (unencrypted — leave it off for links with a login; then it lasts for the session only).
 
 **Rebuild:** (`app.html` + `dj-pro.js` → one file) `node web/build.mjs <hls.light.min.js> <mpegts.js>` (from npm `hls.js@1.5.20`, `mpegts.js@1.7.3`, Apache-2.0) after editing `app.html` or the station list.
+
+**Home TV on your own domain (optional, `home-proxy/`):** a second Worker, `audioverse-home`, serves this same page on `audioverse.jaygordonai.com` and forwards `/emby/*` to the Mac through the existing tunnel. The tunnel's service token is a Worker secret (never in the browser), and `/emby/*` only answers requests with a valid Cloudflare Access login for that hostname (signature, audience, issuer and expiry checked); unconfigured = 503. The original static `audioverse` Worker is unchanged.

@@ -1,0 +1,19 @@
+{
+  // OPTIONAL second Worker: AudioVerse on your own domain with Home TV through the tunnel.
+  // The existing "audioverse" Worker (repo root wrangler.jsonc, static only, Council ruling U11) is untouched.
+  // Deploy from this folder after `node web/build.mjs …`:  npx wrangler deploy
+  "name": "audioverse-home",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "../public", "binding": "ASSETS", "run_worker_first": ["/emby", "/emby/*"], "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "audioverse.jaygordonai.com", "custom_domain": true }],
+  "workers_dev": false,
+  "vars": {
+    "EMBY_ORIGIN": "https://media.jaygordonai.com",
+    "ACCESS_TEAM_DOMAIN": "REPLACE-with-your-team.cloudflareaccess.com"
+  }
+  // Secrets (never in this file):
+  //   npx wrangler secret put ACCESS_AUD
+  //   npx wrangler secret put CF_ACCESS_CLIENT_ID
+  //   npx wrangler secret put CF_ACCESS_CLIENT_SECRET
+}

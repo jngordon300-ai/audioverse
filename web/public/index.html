@@ -114,7 +114,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
-    <div class="foot">Browser edition · v0.18<br>Runs locally. Nothing is uploaded.</div>
+    <div class="foot">Browser edition · v0.19<br>Runs locally. Nothing is uploaded.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -485,6 +485,11 @@ function parseM3U(text){
   return out;
 }
 async function tvSelect(id){
+  if (id === HOME_ID) {
+    if (S.tv.sel !== HOME_ID) { tvStop(); S.tv.playing = null; }
+    Object.assign(S.tv, { sel: id, loading: !!H.token, err: "", channels: [], group: null, q: "", recent: S.tv.sel === id ? S.tv.recent : [] }); render();
+    await homeProbeProxy(); await homeLoad(); render(); return;
+  }
   const src = [TRANSMISSION].concat(PRESETS, S.tv.sources).find(s => s.id === id); if (!src) return;
   Object.assign(S.tv, { sel: id, loading: true, err: "", channels: [], group: null, q: "", recent: S.tv.sel === id ? S.tv.recent : [] }); render();
   try {
@@ -511,10 +516,11 @@ async function tvSelect(id){
   render();
 }
 let hls = null, mts = null;
-function tvStop(){ try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
+function tvStop(keepLive){ if (!keepLive && typeof homeClose === "function") homeClose(); try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
 function tvPlay(ch){
   S.tv.playing = ch; S.tv.recent = [ch].concat(S.tv.recent.filter(c => c.i !== ch.i)).slice(0, 8); render();
   requestAnimationFrame(() => document.querySelector("#main .item.on[data-act=tvplay]")?.scrollIntoView({ block: "nearest" }));
+  if (ch.home) { pauseOthers("tv"); S.tv.perr = ""; homePlay(ch); return; }
   const v = $("#tvVideo"); tvStop(); pauseOthers("tv");
   const url = ch.url, isTs = /\.ts(\?|$)/i.test(url), isHls = /\.m3u8(\?|$)/i.test(url);
   const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
@@ -547,6 +553,123 @@ function tvAddLink(name, url){
 function tvAddText(name, text){
   const src = { id: "u" + Date.now(), name: (name || "Pasted list").slice(0, 30), text }; S.tv.sources.push(src); tvSelect(src.id);
 }
+
+// ---------------- Home TV (Emby / Jellyfin Live TV) ----------------
+// Signs in to your own Emby or Jellyfin server and plays its Live TV (Tablo through Tablo2Plex,
+// Gamma through the Xtream Tuner plugin). The password is sent once and never stored; only the
+// server's session token is kept, and only if "Remember" is ticked. The token travels as a header,
+// never in a URL. Each playing channel holds a tuner; ✕, another channel or leaving TV frees it.
+const HOME_ID = "home";
+const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", remember: false }, store.get("av.home", {}));
+H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
+H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19"` + (H.token ? `, Token="${H.token}"` : "");
+const homeBase = () => H.url.replace(/\/+$/, "");
+function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
+function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
+  return location.protocol === "https:" && /^http:/i.test(url);
+}
+async function homeApi(path, opt = {}){
+  const headers = { "X-Emby-Authorization": homeAuthHeader(), "Authorization": homeAuthHeader(), ...(opt.json ? { "Content-Type": "application/json" } : {}) };
+  if (H.token) headers["X-Emby-Token"] = H.token;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), opt.timeout || 12000);
+  try {
+    const r = await fetch(homeBase() + path, { method: opt.method || "GET", headers, body: opt.json ? JSON.stringify(opt.json) : undefined,
+      credentials: H.proxy ? "same-origin" : "omit", referrerPolicy: "no-referrer", keepalive: !!opt.keepalive, signal: ctl.signal, cache: "no-store" });
+    if (opt.raw) return r;
+    if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+    const ct = r.headers.get("content-type") || ""; return ct.includes("json") ? r.json() : null;
+  } finally { clearTimeout(t); }
+}
+const homeErr = e => e.status === 401 ? "The server ended this sign-in. Sign in again." :
+  e.status === 403 ? "Cloudflare Access refused the browser. Use the AudioVerse edition on your own domain (it signs you in with email), or the Android app." :
+  e.status ? `The server answered HTTP ${e.status}.` :
+  "Home server not reachable. At home: is the Mac Mini on, and is this computer on the same network as the address? Away: use the AudioVerse address on your domain.";
+// On your own domain, the page's Worker forwards /emby to the Mac through the tunnel (see web/home-proxy).
+async function homeProbeProxy(){
+  try { const r = await fetch("/emby/System/Info/Public", { credentials: "same-origin", cache: "no-store" });
+    H.proxy = r.ok && (r.headers.get("content-type") || "").includes("json"); } catch { H.proxy = false; }
+  if (H.proxy && !H.url) H.url = location.origin + "/emby";
+  if (H.url.startsWith(location.origin + "/emby")) H.proxy = true;
+}
+async function homeSignIn(url, user, pw, remember){
+  url = url.trim().replace(/\/+$/, ""); if (!/^https?:\/\//i.test(url) && !url.startsWith("/")) url = "http://" + url;
+  if (url.startsWith("/")) url = location.origin + url;
+  if (homeBlocked(url)) return "This page is on https, so the browser won't call an http:// address. Open the downloaded AudioVerse.html on the home network, or use AudioVerse on your own domain.";
+  Object.assign(H, { url, token: "", remember: !!remember }); H.proxy = url.startsWith(location.origin + "/emby");
+  try {
+    const o = await homeApi("/Users/AuthenticateByName", { method: "POST", json: { Username: user.trim(), Pw: pw } });
+    if (!o || !o.AccessToken) return "The server didn't return a login.";
+    Object.assign(H, { token: o.AccessToken, uid: o.User?.Id || "", sid: o.ServerId || "", user: o.User?.Name || user.trim() });
+    homeSave(); return "";
+  } catch (e) { return e.status === 401 ? "Wrong username or password." : homeErr(e); }
+}
+async function homeSignOut(){
+  await homeClose(); try { if (H.token) await homeApi("/Sessions/Logout", { method: "POST", timeout: 5000 }); } catch {}
+  Object.assign(H, { token: "", uid: "", sid: "", user: "" }); homeSave();
+  if (S.tv.sel === HOME_ID) Object.assign(S.tv, { channels: [], err: "", playing: null });
+}
+async function homeLoad(){
+  if (!H.token) { Object.assign(S.tv, { loading: false, err: "" }); return; }
+  try {
+    const o = await homeApi(`/LiveTv/Channels?UserId=${encodeURIComponent(H.uid)}&EnableImages=false&EnableUserData=false&SortBy=SortName&Limit=3000`);
+    const num = s => { const [a, b] = String(s || "").split("."); return [parseInt(a) || 9999, parseInt(b) || 0]; };
+    const items = (o?.Items || []).map(c => ({ id: c.Id, num: c.ChannelNumber || c.Number || "", name: c.Name || "Channel" }))
+      .sort((x, y) => { const [a1, a2] = num(x.num), [b1, b2] = num(y.num); return a1 - b1 || a2 - b2 || x.name.localeCompare(y.name); });
+    const chans = items.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: num(c.num)[0] < 1000 ? "Antenna" : "IPTV", url: "" }));
+    if (H.remember) { store.set("av.home.ch", items); store.set("av.home.at", H.cachedAt = Date.now()); }
+    Object.assign(S.tv, { channels: chans, loading: false, err: chans.length ? "" : "Signed in, but the server has no Live TV channels yet. Add the Tablo tuner or the Xtream Tuner in the server's Live TV settings." });
+  } catch (e) {
+    if (e.status === 401) { Object.assign(H, { token: "" }); homeSave(); }
+    const saved = H.remember ? store.get("av.home.ch", []) : [];
+    const chans = saved.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: "Saved list", url: "" }));
+    Object.assign(S.tv, { channels: e.status === 401 ? [] : chans, loading: false,
+      err: homeErr(e) + (chans.length && e.status !== 401 ? ` Showing the list saved ${new Date(H.cachedAt).toLocaleString()}; channels play once the server is back.` : "") });
+  }
+}
+async function homeClose(keepalive){
+  const s = H.live; H.live = null; if (!s || !H.token) return;
+  try { if (s.session) await homeApi(`/Videos/ActiveEncodings?DeviceId=${encodeURIComponent(H.dev)}&PlaySessionId=${encodeURIComponent(s.session)}`, { method: "DELETE", raw: true, keepalive, timeout: 5000 }); } catch {}
+  try { if (s.ls) await homeApi(`/LiveStreams/Close?LiveStreamId=${encodeURIComponent(s.ls)}`, { method: "POST", raw: true, keepalive, timeout: 5000 }); } catch {}
+}
+const stripKey = u => { const q = u.indexOf("?"); if (q < 0) return u;
+  const kept = u.slice(q + 1).split("&").filter(p => p && !["api_key", "apikey", "x-emby-token"].includes(p.split("=")[0].toLowerCase()));
+  return u.slice(0, q) + (kept.length ? "?" + kept.join("&") : ""); };
+async function homeOpen(id){
+  const rate = 12000000;
+  const profile = { MaxStreamingBitrate: rate, DirectPlayProfiles: [], TranscodingProfiles: [{ Container: "ts", Type: "Video", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac", Context: "Streaming", MaxAudioChannels: "2" }] };
+  const info = await homeApi(`/Items/${encodeURIComponent(id)}/PlaybackInfo?UserId=${encodeURIComponent(H.uid)}&AutoOpenLiveStream=true&IsPlayback=true&MaxStreamingBitrate=${rate}`,
+    { method: "POST", json: { UserId: H.uid, DeviceProfile: profile, AutoOpenLiveStream: true, MaxStreamingBitrate: rate }, timeout: 30000 });
+  const ms = info?.MediaSources?.[0]; if (!ms) throw new Error("no source");
+  const ls = ms.LiveStreamId || null, session = info.PlaySessionId || null;
+  const path = ms.TranscodingUrl || `/Videos/${id}/master.m3u8?MediaSourceId=${ms.Id}&DeviceId=${H.dev}&VideoCodec=h264&AudioCodec=aac&MaxStreamingBitrate=${rate}&TranscodingMaxAudioChannels=2` + (ls ? "&LiveStreamId=" + ls : "") + (session ? "&PlaySessionId=" + session : "");
+  return { url: stripKey(/^https?:/i.test(path) ? path : homeBase() + (path.startsWith("/") ? "" : "/") + path), ls, session };
+}
+async function homePlay(ch, isRetry){
+  const v = $("#tvVideo"); const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
+  if (!isRetry) H.retries = 0;
+  tvStop(true); await homeClose();
+  if (S.tv.playing !== ch) return;
+  if (!window.Hls || !Hls.isSupported()) return fail("This browser can't play Home TV (it needs Media Source support). Use Chrome, Edge or Safari 17+.");
+  fail(isRetry ? `Reconnecting… ${H.retries}/3` : "Tuning…");
+  let s; try { s = await homeOpen(ch.home); } catch (e) { return fail(e.message === "no source" ? "The server couldn't tune this channel. Is Tablo2Plex running, and is a tuner free?" : homeErr(e)); }
+  if (S.tv.playing !== ch) { H.live = s; homeClose(); return; }
+  H.live = s; const origin = new URL(s.url).origin;
+  const policy = (n, ttfb) => ({ default: { maxTimeToFirstByteMs: ttfb, maxLoadTimeMs: 60000, timeoutRetry: { maxNumRetry: n, retryDelayMs: 1000, maxRetryDelayMs: 8000 }, errorRetry: { maxNumRetry: n, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } });
+  hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 10, manifestLoadPolicy: policy(6, 30000), playlistLoadPolicy: policy(10, 15000), fragLoadPolicy: policy(10, 20000),
+    xhrSetup: (xhr, u) => { try { if (new URL(u, location.href).origin === origin) { if (!xhr.readyState) xhr.open("GET", u, true); xhr.setRequestHeader("X-Emby-Token", H.token); } } catch {} } });
+  hls.loadSource(s.url); hls.attachMedia(v);
+  hls.on(Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); });
+  hls.on(Hls.Events.FRAG_BUFFERED, () => { if (H.retries || /Tuning|Reconnecting/.test(S.tv.perr)) { H.retries = 0; fail(""); } });
+  let mediaFixes = 0;
+  hls.on(Hls.Events.ERROR, (_, d) => {
+    if (!d.fatal) return;
+    if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaFixes++ < 2) { hls.recoverMediaError(); return; }
+    if (H.retries < 3 && S.tv.playing === ch) { H.retries++; setTimeout(() => S.tv.playing === ch && homePlay(ch, true), 1500); return; }
+    fail("Lost the channel (" + d.details + "). Press the channel again, or check the Mac Mini.");
+  });
+}
+window.addEventListener("pagehide", () => homeClose(true));
 
 // ---------------- DJ Pro (browser edition v0.14) ----------------
 // Web Audio engine: each deck plays its decoded track through its own audio-thread player
@@ -1125,6 +1248,18 @@ const itemRow = (it, i, act, on) => `<div class="item ${on ? "on" : ""}" data-ac
   ${it.live ? '<span class="badge">LIVE</span>' : ""}<button class="icon" data-act="fav" data-i="${i}" title="Favorite">${inList(1, it.key) ? "♥" : "♡"}</button><button class="icon" data-act="add" data-i="${i}" title="Add to playlist">+</button></div>`;
 const playingKey = () => S.queue[S.qi]?.key;
 
+function homeCard(){
+  if (H.token) return `<div class="row mut" style="font-size:12px"><span class="grow">Live TV from your home server (Tablo antenna tuners, Gamma IPTV). Each channel uses one tuner while it plays; ✕ frees it. Signed in as ${esc(H.user)} · ${esc(H.url.replace(/^https?:\/\//, ""))}${H.remember ? " · remembered on this device" : " · this tab only"}</span>
+    <button class="link" data-act="homereload">Reload</button><button class="link" data-act="homeout">Sign out</button></div>`;
+  const def = H.url || (H.proxy ? location.origin + "/emby" : (location.protocol === "https:" ? "" : "http://192.168.86.193:8096"));
+  return `<div class="card"><b>Sign in to your Emby or Jellyfin server</b>
+    <div class="mut" style="font-size:12px;margin:4px 0">${H.proxy ? "This page reaches your Mac through your own domain, so it works at home and away." : location.protocol === "https:" ? "On this https address only an https server works. At home, open the downloaded AudioVerse.html instead and use http://192.168.86.193:8096, or use AudioVerse on your own domain." : "At home use the Mac Mini's address on the same network, e.g. http://192.168.86.193:8096. Chrome may ask to allow local network access: allow it."}</div>
+    <input type="text" id="homeUrl" placeholder="Server address" value="${esc(def)}" autocomplete="off" style="margin-top:6px">
+    <input type="text" id="homeUser" placeholder="Username" autocomplete="username" style="margin-top:6px" value="${esc(H.user)}">
+    <input type="password" id="homePw" placeholder="Password" autocomplete="current-password" style="margin-top:6px">
+    <label class="mut" style="font-size:12px;display:block;margin-top:6px"><input type="checkbox" id="homeRem" ${H.remember ? "checked" : ""}> Remember on this device (keeps a session token, never the password; leave off on shared computers)</label>
+    <div class="row" style="margin-top:8px"><button class="pri" data-act="homein">Sign in</button><span class="warn" id="homeErr"></span></div></div>`;
+}
 const VIEWS = {
   library(){
     const L = S.lib; const views = [["songs", "Songs"], ["artists", "Artists"], ["albums", "Albums"], ["playlists", "Playlists"]];
@@ -1183,7 +1318,8 @@ const VIEWS = {
       <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
       <div class="list">${vis.slice(0, 3000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
     return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<button data-act="tvadd">+ Add playlist</button></div>
-      ${mine.length ? `<div class="mut" style="font-size:12px">Your playlists</div><div class="chips">${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>` : ""}
+      <div class="mut" style="font-size:12px">Your playlists</div><div class="chips"><span class="chip ${T.sel === HOME_ID ? "on" : ""}" data-act="tvsel" data-k="${HOME_ID}">Home TV · Emby</span>${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>
+      ${T.sel === HOME_ID ? homeCard() : ""}
       ${T.freeOn ? `<div class="row mut" style="font-size:12px"><span class="grow">Free channels (no login, third-party)</span><button class="link" data-act="tvfree" data-k="0">Turn off</button></div>
       <div class="chips">${[TRANSMISSION].concat(PRESETS).map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>`
       : `<div class="card"><b>Free channel lists</b><div class="mut" style="font-size:12px;margin:4px 0">Transmission TV (our curated lineup) plus six public playlists (IPTV-Org, Free-TV, Pluto TV US, Samsung TV Plus US). Third-party and unofficial: AudioVerse doesn't host or vouch for them, channels come and go, and loading them shows your IP address to the list and stream hosts.</div><button data-act="tvfree" data-k="1">Turn on free lists</button></div>`}
@@ -1667,6 +1803,11 @@ document.addEventListener("click", e => {
     case "tvremove": S.tv.sources = S.tv.sources.filter(s => s.id !== S.tv.sel); Object.assign(S.tv, { sel: null, channels: [], err: "" }); render(); break;
     case "tvadult": S.tv.showAdult = !S.tv.showAdult; store.set("av.tv.adult", S.tv.showAdult); tvSelect(S.tv.sel); break;
     case "tvgroup": S.tv.group = k || null; render(); break;
+    case "homein": { const b = el; b.disabled = true; $("#homeErr").textContent = "Signing in…";
+      homeSignIn($("#homeUrl").value, $("#homeUser").value, $("#homePw").value, $("#homeRem").checked).then(err => {
+        if (err) { b.disabled = false; $("#homeErr").textContent = err; } else { S.tv.loading = true; render(); homeLoad().then(render); } }); break; }
+    case "homeout": homeSignOut().then(render); break;
+    case "homereload": S.tv.loading = true; S.tv.err = ""; render(); homeLoad().then(render); break;
     case "tvplay": tvPlay(S.tvItems[i]); break;
     case "tvrecent": tvPlay(S.tv.recent[n]); break;
     case "tvlists": S.tv.lists = k === "1"; render(); break;
