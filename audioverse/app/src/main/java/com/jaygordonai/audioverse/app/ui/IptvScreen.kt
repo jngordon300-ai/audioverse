@@ -266,14 +266,14 @@ private fun ChannelBrowser(s: IptvUi, vm: IptvViewModel) {
             if (i >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == i }) listState.animateScrollToItem((i - 1).coerceAtLeast(0))
         }
         LazyColumn(Modifier.fillMaxWidth(), state = listState) {
-            items(s.visible, key = { it.index }) { ch -> ChannelRow(ch, playing = s.playing?.index == ch.index) { vm.play(ch) } }
+            items(s.visible, key = { it.index }) { ch -> ChannelRow(ch, playing = s.playing?.index == ch.index, fav = vm.favKey(ch) in s.favorites, onFav = { vm.toggleFavorite(ch) }) { vm.play(ch) } }
             item { Spacer(Modifier.height(12.dp)) }
         }
     }
 }
 
 @Composable
-private fun ChannelRow(ch: IptvChannel, playing: Boolean, onClick: () -> Unit) {
+private fun ChannelRow(ch: IptvChannel, playing: Boolean, fav: Boolean = false, onFav: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (playing) AV.SurfaceHigh else AV.Ground)
             .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
@@ -283,6 +283,8 @@ private fun ChannelRow(ch: IptvChannel, playing: Boolean, onClick: () -> Unit) {
             Text(ch.name, color = if (playing) AV.Amber else AV.Text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(ch.group, color = AV.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (onFav != null) Text(if (fav) "★" else "☆", color = if (fav) AV.Amber else AV.TextMuted, fontSize = 20.sp,
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = if (fav) "Remove from favorites" else "Add to favorites", onClick = onFav).padding(horizontal = 10.dp, vertical = 4.dp))
         Text(if (playing) "ON" else "▶", color = AV.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -412,7 +414,7 @@ private fun FullTv(s: IptvUi, vm: IptvViewModel, onFullscreen: (Boolean) -> Unit
                 if (s.recent.size > 1) ChipRow(s.recent.map { it.index.toString() to "↺ " + it.name }, s.playing?.index?.toString() ?: "") { k -> s.recent.firstOrNull { it.index.toString() == k }?.let(vm::play) }
                 val st = rememberLazyListState(initialFirstVisibleItemIndex = s.visible.indexOfFirst { it.index == s.playing?.index }.coerceAtLeast(0))
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = st) {
-                    items(s.visible, key = { it.index }) { ch -> ChannelRow(ch, playing = s.playing?.index == ch.index) { vm.play(ch) } }
+                    items(s.visible, key = { it.index }) { ch -> ChannelRow(ch, playing = s.playing?.index == ch.index, fav = vm.favKey(ch) in s.favorites, onFav = { vm.toggleFavorite(ch) }) { vm.play(ch) } }
                 }
             }
         }

@@ -114,7 +114,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
-    <div class="foot">Browser edition · v0.19.1<br>Runs locally. Nothing is uploaded.</div>
+    <div class="foot">Browser edition · v0.19.2<br>Runs locally. Nothing is uploaded.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -214,7 +214,7 @@ const S = {
   radio: { cat: "featured", q: "" },
   queue: [], qi: -1,
   // IPTV links are session-only (Council U29): nothing with a login is ever written to browser storage.
-  tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0, recent: [], lists: false },
+  tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0, recent: [], lists: false, favs: new Set(store.get("av.tv.favs", [])) },
   dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0, queues: [[], []], autopilot: false, group: null },
   watch: { yt: null, video: null }
 };
@@ -478,7 +478,13 @@ function tvStep(d){
   const list = tvVisible(); const i = list.findIndex(c => c.i === S.tv.playing?.i);
   if (list.length) tvPlay(list[(i + d + list.length) % list.length]);
 }
-const tvVisible = () => { const q = S.tv.q.trim().toLowerCase(); return S.tv.channels.filter(c => (!S.tv.group || c.group === S.tv.group) && (!q || c.name.toLowerCase().includes(q))); };
+// Favorites: keyed by Home TV channel id, or group + name for playlists (never the stream link, which can carry a login).
+const FAVG = "\u2605 Favorites";
+const favKey = c => c.home ? "h:" + c.home : "n:" + c.group + "|" + c.name;
+const isFav = c => S.tv.favs.has(favKey(c));
+function tvToggleFav(c){ const k = favKey(c); if (!S.tv.favs.delete(k)) { if (S.tv.favs.size >= 2000) return; S.tv.favs.add(k); }
+  store.set("av.tv.favs", [...S.tv.favs]); if (S.tv.group === FAVG && !S.tv.channels.some(isFav)) S.tv.group = null; render(); }
+const tvVisible = () => { const q = S.tv.q.trim().toLowerCase(); return S.tv.channels.filter(c => (!S.tv.group || (S.tv.group === FAVG ? isFav(c) : c.group === S.tv.group)) && (!q || c.name.toLowerCase().includes(q))); };
 function tvAddLink(name, url){
   if (!isWeb(url)) return "Paste the full link, starting with http:// or https://";
   const src = { id: "u" + Date.now(), name: (name || "My IPTV").slice(0, 30), url };
@@ -497,7 +503,7 @@ const HOME_ID = "home";
 const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", remember: false }, store.get("av.home", {}));
 H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
 H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
-const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19.1"` + (H.token ? `, Token="${H.token}"` : "");
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19.2"` + (H.token ? `, Token="${H.token}"` : "");
 const homeBase = () => H.url.replace(/\/+$/, "");
 function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
 function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
@@ -696,7 +702,7 @@ const VIEWS = {
   },
   tv(){
     const T = S.tv; const mine = T.sources, cur = [TRANSMISSION].concat(PRESETS, mine).find(s => s.id === T.sel);
-    const groups = {}; T.channels.forEach(c => groups[c.group] = (groups[c.group] || 0) + 1);
+    const groups = {}; T.channels.forEach(c => groups[c.group] = (groups[c.group] || 0) + 1); const favN = T.channels.filter(isFav).length;
     const vis = tvVisible(); S.tvItems = vis;
     const compact = T.playing && !T.lists;
     const recent = T.recent.length > 1 ? `<div class="mut" style="font-size:12px">Recent</div><div class="chips">${T.recent.map((c, k) => `<span class="chip ${T.playing?.i === c.i ? "on" : ""}" data-act="tvrecent" data-n="${k}">${esc(c.name)}</span>`).join("")}</div>` : "";
@@ -707,8 +713,8 @@ const VIEWS = {
     if (compact) return `<div class="row"><div class="grow mut" style="font-size:13px">${esc(cur?.name || "TV")} · ${T.channels.length} channels</div><button class="link" data-act="tvlists" data-k="1">Lists ▾</button></div>
       ${player}${recent}
       <input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
-      <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
-      <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
+      <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${favN ? `<span class="chip ${T.group === FAVG ? "on" : ""}" data-act="tvgroup" data-k="${FAVG}">${FAVG} (${favN})</span>` : ""}${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
+      <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><button class="icon" data-act="tvfav" data-i="${i}" title="${isFav(c) ? "Remove from favorites" : "Add to favorites"}" style="${isFav(c) ? "color:#f5a623" : ""}">${isFav(c) ? "★" : "☆"}</button><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
     return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<button data-act="tvadd">+ Add playlist</button></div>
       <div class="mut" style="font-size:12px">Your playlists</div><div class="chips"><span class="chip ${T.sel === HOME_ID ? "on" : ""}" data-act="tvsel" data-k="${HOME_ID}">Home TV · Emby</span>${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>
       ${T.sel === HOME_ID ? homeCard() : ""}
@@ -721,8 +727,8 @@ const VIEWS = {
       ${player}${recent}
       ${T.err ? `<div class="card warn">${esc(T.err)}</div>` : ""}
       ${T.channels.length ? `<input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
-        <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
-        <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>` : ""}`;
+        <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${favN ? `<span class="chip ${T.group === FAVG ? "on" : ""}" data-act="tvgroup" data-k="${FAVG}">${FAVG} (${favN})</span>` : ""}${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
+        <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><button class="icon" data-act="tvfav" data-i="${i}" title="${isFav(c) ? "Remove from favorites" : "Add to favorites"}" style="${isFav(c) ? "color:#f5a623" : ""}">${isFav(c) ? "★" : "☆"}</button><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>` : ""}`;
   },
   dj(){ return `<div id="djSlot"></div>`; },
   watch(){
@@ -779,6 +785,7 @@ document.addEventListener("click", e => {
     case "tvremove": S.tv.sources = S.tv.sources.filter(s => s.id !== S.tv.sel); Object.assign(S.tv, { sel: null, channels: [], err: "" }); render(); break;
     case "tvadult": S.tv.showAdult = !S.tv.showAdult; store.set("av.tv.adult", S.tv.showAdult); tvSelect(S.tv.sel); break;
     case "tvgroup": S.tv.group = k || null; render(); break;
+    case "tvfav": tvToggleFav(S.tvItems[i]); break;
     case "homein": { const b = el; b.disabled = true; $("#homeErr").textContent = "Signing in…";
       homeSignIn($("#homeUrl").value, $("#homeUser").value, $("#homePw").value, $("#homeRem").checked).then(err => {
         if (err) { b.disabled = false; $("#homeErr").textContent = err; } else { S.tv.loading = true; render(); homeLoad().then(render); } }); break; }

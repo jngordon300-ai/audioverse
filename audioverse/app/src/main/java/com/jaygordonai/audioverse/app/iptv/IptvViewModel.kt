@@ -97,7 +97,9 @@ data class IptvUi(
     /** Council ruling C5: the built-in third-party lists are off until the listener turns them on. */
     val freeListsOn: Boolean = false,
     val hiddenAdult: Int = 0,
-    val notice: String? = null
+    val notice: String? = null,
+    /** Favorite channel keys (see IptvViewModel.favKey), kept encrypted on this phone. */
+    val favorites: Set<String> = emptySet()
 )
 
 data class PendingImport(val text: String, val name: String, val playlists: Int, val channels: Int)
@@ -179,9 +181,37 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------- Favorites ----------------
+    // Keys never contain stream links (a provider link can carry a login): Home TV channels by
+    // server channel id, everything else by group + name. Stored in the encrypted prefs.
+    private var favs: MutableSet<String> = mutableSetOf()
+
+    fun favKey(ch: IptvChannel): String =
+        if (ch.url.startsWith(HomeTv.SCHEME)) "h:" + ch.url.removePrefix(HomeTv.SCHEME) else "n:" + ch.group + "|" + ch.name
+
+    fun isFavorite(ch: IptvChannel) = favKey(ch) in _ui.value.favorites
+
+    fun toggleFavorite(ch: IptvChannel) {
+        val k = favKey(ch)
+        if (!favs.remove(k)) { if (favs.size >= 2000) return; favs.add(k) }
+        store.put(K_FAVS, JSONArray(favs.toList()).toString())
+        val count = channels.count { favKey(it) in favs }
+        _ui.update { u ->
+            u.copy(favorites = favs.toSet(), groups = withFavGroup(channels, u.groups.filter { it.first != FAV_GROUP }),
+                group = if (u.group == FAV_GROUP && count == 0) null else u.group)
+        }
+        refilter()
+    }
+
+    private fun withFavGroup(list: List<IptvChannel>, groups: List<Pair<String, Int>>): List<Pair<String, Int>> {
+        val n = list.count { favKey(it) in favs }
+        return if (n > 0) listOf(FAV_GROUP to n) + groups else groups
+    }
+
     init {
         sources = readSources()
-        _ui.update { it.copy(showAdult = settings.getBoolean("show_adult", false), freeListsOn = freeOn()) }
+        favs = try { JSONArray(store.get(K_FAVS) ?: "[]").let { a -> MutableList(a.length()) { a.getString(it) }.toMutableSet() } } catch (_: Exception) { mutableSetOf() }
+        _ui.update { it.copy(showAdult = settings.getBoolean("show_adult", false), freeListsOn = freeOn(), favorites = favs.toSet()) }
         publishSources()
         // Default: your own first playlist, otherwise Transmission TV (once the free lists are on).
         (sources.firstOrNull()?.id ?: TransmissionTv.ID.takeIf { freeOn() })?.let { select(it) }
@@ -366,7 +396,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     hiddenAdult = result.channels.size - kept.size,
                     loading = false, total = kept.size, truncated = result.truncated, skipped = result.skipped,
-                    groups = M3uParser.groups(kept),
+                    groups = withFavGroup(kept, M3uParser.groups(kept)),
                     error = if (kept.isEmpty()) "No channels found in this playlist" else null
                 )
             }
@@ -474,9 +504,10 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         val g = _ui.value.group
         val q = _ui.value.query.trim().lowercase()
         val all = channels
+        val favSet = favs.toSet()
         filterJob = viewModelScope.launch {
             val list = withContext(Dispatchers.Default) {
-                all.filter { (g == null || it.group == g) && (q.isEmpty() || it.name.lowercase().contains(q)) }
+                all.filter { (g == null || (if (g == FAV_GROUP) favKey(it) in favSet else it.group == g)) && (q.isEmpty() || it.name.lowercase().contains(q)) }
             }
             _ui.update { it.copy(visible = list) }
         }
@@ -569,6 +600,8 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val K_SOURCES = "sources"
+        const val K_FAVS = "favorites_v1"
+        const val FAV_GROUP = "★ Favorites"
         const val UA = "AudioVerse/0.5 (Android)"
         const val UA_FALLBACK = "VLC/3.0.20 LibVLC/3.0.20"
         const val MAX_BYTES = 64L * 1024 * 1024
