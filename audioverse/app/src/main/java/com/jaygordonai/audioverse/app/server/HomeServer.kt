@@ -263,12 +263,20 @@ object HomeServer {
     suspend fun liveChannels(c: Context): List<LiveChannel>? = withContext(Dispatchers.IO) {
         val b = ensureBase(c) ?: return@withContext null
         val uid = userId ?: return@withContext null
-        val o = api.newCall(Request.Builder().url("$b/LiveTv/Channels?UserId=$uid&EnableImages=false&EnableUserData=false&SortBy=SortName&Limit=2000").build()).execute().use { r ->
-            if (!r.isSuccessful) throw HttpFail(r.code)
-            JSONObject(r.body?.string() ?: "{}")
+        // Page through every channel: antenna + IPTV (e.g. Gamma via Xtream Tuner) can be thousands,
+        // and a single capped request silently dropped channels late in the alphabet (NBC 10.1).
+        val all = ArrayList<JSONObject>(); var start = 0; val page = 1000
+        while (start < 20_000) {
+            val o = api.newCall(Request.Builder().url("$b/LiveTv/Channels?UserId=$uid&EnableImages=false&EnableUserData=false&SortBy=SortName&StartIndex=$start&Limit=$page").build()).execute().use { r ->
+                if (!r.isSuccessful) throw HttpFail(r.code)
+                JSONObject(r.body?.string() ?: "{}")
+            }
+            val items = o.optJSONArray("Items") ?: break
+            for (i in 0 until items.length()) all.add(items.getJSONObject(i))
+            start += items.length()
+            if (items.length() < page || start >= o.optInt("TotalRecordCount", start)) break
         }
-        val items = o.optJSONArray("Items") ?: return@withContext emptyList()
-        List(items.length()) { i -> items.getJSONObject(i) }
+        all.distinctBy { it.optString("Id") }
             .map { LiveChannel(it.getString("Id"), it.optString("ChannelNumber", it.optString("Number")), it.optString("Name").ifBlank { "Channel" }) }
             .sortedWith(compareBy({ it.number.substringBefore('.').toIntOrNull() ?: 9999 }, { it.number.substringAfter('.', "0").toIntOrNull() ?: 0 }, { it.name }))
     }

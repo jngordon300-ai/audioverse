@@ -114,7 +114,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
-    <div class="foot">Browser edition · v0.19<br>Runs locally. Nothing is uploaded.</div>
+    <div class="foot">Browser edition · v0.19.1<br>Runs locally. Nothing is uploaded.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -563,7 +563,7 @@ const HOME_ID = "home";
 const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", remember: false }, store.get("av.home", {}));
 H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
 H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
-const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19"` + (H.token ? `, Token="${H.token}"` : "");
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19.1"` + (H.token ? `, Token="${H.token}"` : "");
 const homeBase = () => H.url.replace(/\/+$/, "");
 function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
 function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
@@ -612,9 +612,15 @@ async function homeSignOut(){
 async function homeLoad(){
   if (!H.token) { Object.assign(S.tv, { loading: false, err: "" }); return; }
   try {
-    const o = await homeApi(`/LiveTv/Channels?UserId=${encodeURIComponent(H.uid)}&EnableImages=false&EnableUserData=false&SortBy=SortName&Limit=3000`);
+    // Page through every channel (antenna + thousands of IPTV channels); one capped request dropped some.
+    const raw = []; const seen = new Set();
+    for (let start = 0; start < 20000;) {
+      const o = await homeApi(`/LiveTv/Channels?UserId=${encodeURIComponent(H.uid)}&EnableImages=false&EnableUserData=false&SortBy=SortName&StartIndex=${start}&Limit=1000`, { timeout: 30000 });
+      const page = o?.Items || []; page.forEach(c => { if (!seen.has(c.Id)) { seen.add(c.Id); raw.push(c); } });
+      start += page.length; if (page.length < 1000 || start >= (o?.TotalRecordCount ?? start)) break;
+    }
     const num = s => { const [a, b] = String(s || "").split("."); return [parseInt(a) || 9999, parseInt(b) || 0]; };
-    const items = (o?.Items || []).map(c => ({ id: c.Id, num: c.ChannelNumber || c.Number || "", name: c.Name || "Channel" }))
+    const items = raw.map(c => ({ id: c.Id, num: c.ChannelNumber || c.Number || "", name: c.Name || "Channel" }))
       .sort((x, y) => { const [a1, a2] = num(x.num), [b1, b2] = num(y.num); return a1 - b1 || a2 - b2 || x.name.localeCompare(y.name); });
     const chans = items.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: num(c.num)[0] < 1000 ? "Antenna" : "IPTV", url: "" }));
     if (H.remember) { store.set("av.home.ch", items); store.set("av.home.at", H.cachedAt = Date.now()); }
@@ -1316,7 +1322,7 @@ const VIEWS = {
       ${player}${recent}
       <input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
       <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
-      <div class="list">${vis.slice(0, 3000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
+      <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
     return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<button data-act="tvadd">+ Add playlist</button></div>
       <div class="mut" style="font-size:12px">Your playlists</div><div class="chips"><span class="chip ${T.sel === HOME_ID ? "on" : ""}" data-act="tvsel" data-k="${HOME_ID}">Home TV · Emby</span>${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>
       ${T.sel === HOME_ID ? homeCard() : ""}
@@ -1330,7 +1336,7 @@ const VIEWS = {
       ${T.err ? `<div class="card warn">${esc(T.err)}</div>` : ""}
       ${T.channels.length ? `<input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
         <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
-        <div class="list">${vis.slice(0, 3000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>` : ""}`;
+        <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>` : ""}`;
   },
   dj(){ return `<div id="djSlot"></div>`; },
   watch(){
