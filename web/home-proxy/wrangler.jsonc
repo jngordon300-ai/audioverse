@@ -10,7 +10,7 @@
   "workers_dev": false,
   "vars": {
     "EMBY_ORIGIN": "https://media.jaygordonai.com",
-    "ACCESS_TEAM_DOMAIN": "REPLACE-with-your-team.cloudflareaccess.com"
+    "ACCESS_TEAM_DOMAIN": "jaygordonai.cloudflareaccess.com"
   }
   // Secrets (never in this file):
   //   npx wrangler secret put ACCESS_AUD
