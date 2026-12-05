@@ -133,5 +133,6 @@ core/playback/  PlaybackBackend interface + Media3Backend
 
 AGP 8.7.3 · Kotlin 2.0.21 · Media3 1.5.1 · compileSdk 35 · minSdk 29. These are known-good versions picked for the first green build. Bump them once CI passes.
 
+- **0.17.1:** TV "Apps ▾" menu opens Tablo, Netflix, Hulu, Disney+ and Starz in their own apps (Play Store if not installed); stops a playing Home TV channel first to free the tuner. Launch only, nothing is shared.
 - **0.17.0:** TV favorites: tap ☆ on any channel (Home TV, Gamma, playlists); a ★ Favorites chip comes first and channel surfing stays inside it. Saved encrypted on the phone, keyed by channel id / name, never by stream link.
 - **0.16.9:** Home TV loads every Live TV channel (pages through thousands of antenna + IPTV channels); before, a 2,000-channel cap hid channels such as NBC 10.1 once Gamma was added.

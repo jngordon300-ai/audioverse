@@ -28,6 +28,13 @@
         <package android:name="com.shazam.android" />
         <!-- Tablo TV (4th gen) app: the TV tab's Tablo tile opens it. No Tablo login is ever stored in AudioVerse. -->
         <package android:name="com.nuvyyo.TabloFAST" />
+        <!-- Streaming apps the TV tab's "Apps" menu can open (launch only; nothing is shared with them). -->
+        <package android:name="com.netflix.mediaclient" />
+        <package android:name="com.netflix.ninja" />
+        <package android:name="com.hulu.plus" />
+        <package android:name="com.hulu.livingroomplus" />
+        <package android:name="com.disney.disneyplus" />
+        <package android:name="com.bydeluxe.d3.android.program.starz" />
         <intent><action android:name="com.google.android.googlequicksearchbox.MUSIC_SEARCH" /></intent>
     </queries>
 

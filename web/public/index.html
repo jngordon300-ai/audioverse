@@ -114,7 +114,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
-    <div class="foot">Browser edition · v0.19.2<br>Runs locally. Nothing is uploaded.</div>
+    <div class="foot">Browser edition · v0.19.3<br>Runs locally. Nothing is uploaded.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -410,6 +410,9 @@ audio.addEventListener("timeupdate", () => {
 });
 let seeking = false;
 $("#seek").addEventListener("input", () => seeking = true);
+document.addEventListener("change", e => { const t = e.target; if (t.dataset && t.dataset.act === "tvapp" && t.value) {
+  if (S.tv.playing) { tvStop(); S.tv.playing = null; render(); } // frees the tuner / stream slot
+  const u = t.value; t.value = ""; if (/^https:\/\/[a-z0-9.-]+\//i.test(u)) window.open(u, "_blank", "noopener,noreferrer"); } });
 $("#seek").addEventListener("change", e => { seeking = false; if (isFinite(audio.duration)) audio.currentTime = e.target.value / 1000 * audio.duration; });
 $("#vol").addEventListener("input", e => audio.volume = e.target.value / 100);
 $("#bPlay").onclick = () => { if (!audio.src) { if (S.queue.length) startCurrent(); return; } audio.paused ? (pauseOthers("main"), audio.play()) : audio.pause(); };
@@ -545,6 +548,8 @@ function tvStep(d){
   if (list.length) tvPlay(list[(i + d + list.length) % list.length]);
 }
 // Favorites: keyed by Home TV channel id, or group + name for playlists (never the stream link, which can carry a login).
+// Streaming services: opened in a new tab on their own sites (nothing is shared with them).
+const STREAM_SITES = [["Tablo", "https://my.tablo.tv/"], ["Netflix", "https://www.netflix.com/browse"], ["Hulu", "https://www.hulu.com/hub/home"], ["Disney+", "https://www.disneyplus.com/home"], ["Starz", "https://www.starz.com/us/en/"]];
 const FAVG = "\u2605 Favorites";
 const favKey = c => c.home ? "h:" + c.home : "n:" + c.group + "|" + c.name;
 const isFav = c => S.tv.favs.has(favKey(c));
@@ -569,7 +574,7 @@ const HOME_ID = "home";
 const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", remember: false }, store.get("av.home", {}));
 H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
 H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
-const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19.2"` + (H.token ? `, Token="${H.token}"` : "");
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19.3"` + (H.token ? `, Token="${H.token}"` : "");
 const homeBase = () => H.url.replace(/\/+$/, "");
 function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
 function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
@@ -1329,7 +1334,7 @@ const VIEWS = {
       <input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
       <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${favN ? `<span class="chip ${T.group === FAVG ? "on" : ""}" data-act="tvgroup" data-k="${FAVG}">${FAVG} (${favN})</span>` : ""}${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
       <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><button class="icon" data-act="tvfav" data-i="${i}" title="${isFav(c) ? "Remove from favorites" : "Add to favorites"}" style="${isFav(c) ? "color:#f5a623" : ""}">${isFav(c) ? "★" : "☆"}</button><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
-    return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<button data-act="tvadd">+ Add playlist</button></div>
+    return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<select class="link" data-act="tvapp" aria-label="Open a streaming service" style="width:auto"><option value="">Apps ▾</option>${STREAM_SITES.map(a => `<option value="${a[1]}">${a[0]} ↗</option>`).join("")}</select><button data-act="tvadd">+ Add playlist</button></div>
       <div class="mut" style="font-size:12px">Your playlists</div><div class="chips"><span class="chip ${T.sel === HOME_ID ? "on" : ""}" data-act="tvsel" data-k="${HOME_ID}">Home TV · Emby</span>${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>
       ${T.sel === HOME_ID ? homeCard() : ""}
       ${T.freeOn ? `<div class="row mut" style="font-size:12px"><span class="grow">Free channels (no login, third-party)</span><button class="link" data-act="tvfree" data-k="0">Turn off</button></div>

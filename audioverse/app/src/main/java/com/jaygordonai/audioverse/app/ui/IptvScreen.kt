@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -116,13 +118,12 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
     }
     // While a channel plays, the list gets the room: the header and source rows fold into one line.
     var showSources by rememberSaveable { mutableStateOf(false) }
-    val ctx = LocalContext.current
     val compact = s.playing != null && !showSources
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (compact) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${s.sources.firstOrNull { it.id == s.selectedId }?.name ?: "TV"} · ${s.total} channels", color = AV.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TextButton(onClick = { openTablo(ctx) }) { Text("Tablo ↗", color = AV.Amber, fontSize = 12.sp) }
+            AppsMenu(vm, small = true)
             TextButton(onClick = { showSources = true }) { Text("Lists ▾", color = AV.Amber, fontSize = 12.sp) }
         }
         if (!compact) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,7 +135,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                 )
             }
             if (s.playing != null) TextButton(onClick = { showSources = false }) { Text("Hide ▴", color = AV.Amber) }
-            TextButton(onClick = { openTablo(ctx) }) { Text("Tablo ↗", color = AV.Amber) }
+            AppsMenu(vm)
             TextButton(onClick = { adding = true }) { Text("+ Add", color = AV.Amber) }
         }
 
@@ -464,10 +465,41 @@ private fun displayName(context: android.content.Context, uri: Uri): String? = t
  * Opens the official Tablo TV app (4th-gen Tablo): phone launcher, else the Google TV / Onn
  * (leanback) launcher, else its Play Store page. AudioVerse never handles the Tablo login.
  */
-internal fun openTablo(c: android.content.Context) {
-    val pkg = TABLO_PACKAGE
+/** Streaming apps the TV tab can launch. First package = phone/tablet app, the rest = TV-box versions. */
+internal data class StreamApp(val name: String, val packages: List<String>)
+internal val STREAM_APPS = listOf(
+    StreamApp("Tablo", listOf(TABLO_PACKAGE)),
+    StreamApp("Netflix", listOf("com.netflix.mediaclient", "com.netflix.ninja")),
+    StreamApp("Hulu", listOf("com.hulu.plus", "com.hulu.livingroomplus")),
+    StreamApp("Disney+", listOf("com.disney.disneyplus")),
+    StreamApp("Starz", listOf("com.bydeluxe.d3.android.program.starz"))
+)
+
+/**
+ * "Apps ▾": opens Tablo / Netflix / Hulu / Disney+ / Starz in their own apps. AudioVerse only starts
+ * the app (no logins, no data passed); if it isn't installed, the Play Store page opens instead.
+ * A playing Home TV channel is stopped first so its tuner and stream slot are free.
+ */
+@Composable
+private fun AppsMenu(vm: IptvViewModel, small: Boolean = false) {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("Apps ▾", color = AV.Amber, fontSize = if (small) 12.sp else 14.sp) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            STREAM_APPS.forEach { app ->
+                DropdownMenuItem(text = { Text(app.name + " ↗") }, onClick = { open = false; vm.stop(); openApp(ctx, app.packages) })
+            }
+        }
+    }
+}
+
+internal fun openTablo(c: android.content.Context) = openApp(c, listOf(TABLO_PACKAGE))
+
+internal fun openApp(c: android.content.Context, packages: List<String>) {
     val pm = c.packageManager
-    val launch = pm.getLaunchIntentForPackage(pkg) ?: pm.getLeanbackLaunchIntentForPackage(pkg)
+    val launch = packages.firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) ?: pm.getLeanbackLaunchIntentForPackage(it) }
+    val pkg = packages.first()
     val tries = listOfNotNull(
         launch,
         android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")),
