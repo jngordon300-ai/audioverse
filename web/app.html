@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  AudioVerse · Transmission — browser edition (Mac Mini / laptop).
+  One file, no server, no accounts, no trackers. Scripts are all inline (no CDN).
+  Network use: only the stations, playlists and YouTube embeds you choose to play.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src * blob: data:; connect-src * blob: data:; worker-src blob:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>AudioVerse · Transmission</title>
+<style>
+:root{--g:#0E0F12;--s:#181A1F;--s2:#22252C;--l:#2A2D35;--t:#F2F2F0;--m:#A3A7B0;--a:#F5A524;--oa:#1A1205;--w:#FFB4A8}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--g);color:var(--t);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--s);border:1px solid var(--l);border-radius:10px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--a)}button.pri{background:var(--a);color:var(--oa);border-color:var(--a);font-weight:600}
+button.link{background:none;border:none;color:var(--a);padding:4px 6px}button:disabled{opacity:.4;cursor:default}
+input[type=text],input[type=search],input[type=password],textarea{background:var(--s);border:1px solid var(--l);border-radius:10px;padding:8px 10px;width:100%;color:var(--t)}
+textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+input[type=range]{accent-color:var(--a);width:100%}
+#app{display:grid;grid-template-columns:200px 1fr;grid-template-rows:1fr auto;height:100vh}
+nav{grid-row:1/3;background:#0b0c0f;border-right:1px solid var(--l);padding:18px 12px;display:flex;flex-direction:column;gap:4px}
+nav h1{font-size:17px;margin:0 6px 14px;line-height:1.2}nav h1 small{display:block;color:var(--a);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+nav button{text-align:left;background:none;border:none;border-radius:8px;padding:9px 10px;color:var(--m)}
+nav button.on{background:var(--s);color:var(--a)}nav .foot{margin-top:auto;color:var(--m);font-size:11px;padding:6px}
+main{overflow:auto;padding:22px 28px}
+h2{font-size:26px;margin:0 0 2px}.sub{color:var(--m);font-size:13px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chip{background:var(--s);border:1px solid var(--l);border-radius:999px;padding:5px 12px;color:var(--m);cursor:pointer;font-size:13px}
+.chip.on{background:var(--a);color:var(--oa);border-color:var(--a)}
+.list{margin-top:8px}.item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;cursor:pointer}
+.item:hover{background:var(--s)}.item.on{background:var(--s2)}.item .t{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .d{color:var(--m);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item.on .t{color:var(--a)}
+.badge{color:var(--a);font-size:11px;font-weight:700}.mut{color:var(--m)}.warn{color:var(--w)}.amber{color:var(--a)}
+.card{background:var(--s);border:1px solid var(--l);border-radius:14px;padding:14px;margin:10px 0}
+.icon{background:none;border:none;color:var(--a);padding:2px 6px;font-size:15px}
+footer{grid-column:2;background:#0b0c0f;border-top:1px solid var(--l);padding:10px 20px;display:flex;gap:14px;align-items:center}
+footer .np{width:260px;min-width:0}footer .np .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+footer .np .d{color:var(--m);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.time{color:var(--m);font-size:12px;font-variant-numeric:tabular-nums;width:44px;text-align:center}
+video{width:100%;max-height:60vh;background:#000;border-radius:12px}iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
+.decks{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.deck{background:var(--s);border:1px solid var(--l);border-radius:14px;padding:14px}.deck.play{border-color:var(--a)}
+.deck h3{margin:0;color:var(--a);font-size:12px;letter-spacing:.1em}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:9}
+.modal>div{background:var(--s);border:1px solid var(--l);border-radius:16px;padding:18px;width:min(560px,92vw);max-height:84vh;display:flex;flex-direction:column}
+.modal .list{overflow:auto}
+@media (max-width:760px){#app{grid-template-columns:1fr}nav{grid-row:auto;flex-direction:row;overflow:auto;padding:8px}nav h1,nav .foot{display:none}footer{grid-column:1;flex-wrap:wrap}.decks{grid-template-columns:1fr}}
+/* DJ Pro */
+main.djmode{padding:8px 10px}
+.djx{display:flex;flex-direction:column;gap:6px;min-height:calc(100vh - 90px);--p2:#121418}
+.djtop{display:flex;gap:8px;align-items:center}.djtop button{padding:4px 10px;font-size:12px}.djmsg{color:var(--w);font-size:12px;text-align:center}
+.djx button{padding:4px 8px;font-size:12px;font-weight:600;border-radius:7px}.djx button.on{border-color:var(--a);color:var(--a);background:#F5A52422}
+.warnb{border-color:var(--w)!important;color:var(--w)!important}
+.wave{width:100%;height:56px;border:1px solid var(--l);border-radius:8px;cursor:ew-resize;touch-action:none}
+.djmain{display:grid;grid-template-columns:1fr minmax(300px,.95fr) 1fr;gap:8px}
+.dk{background:var(--s);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.dkh{display:flex;gap:8px;align-items:center}.dkh .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dkh .d{color:var(--m);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bpmb{text-align:right}.bpmb b{display:block;color:var(--c);font-size:20px;font-variant-numeric:tabular-nums}.bpmb span{color:var(--m);font-size:11px;font-variant-numeric:tabular-nums}
+.ov{width:100%;height:22px;border-radius:4px;cursor:pointer;touch-action:none}
+.dkm{display:flex;gap:8px;align-items:center;height:210px}.dk.b .dkm{flex-direction:row-reverse}
+.tr{display:flex;flex-direction:column;gap:8px;width:64px}.tr button{height:38px;border-radius:19px;border:1.5px solid var(--c);color:var(--c);background:var(--p2)}
+.tr .cuek{border-color:var(--a);color:var(--a)}.tr .playk{border-color:#7BD88F;color:#7BD88F;font-size:15px}.tr .playk.on{background:#7BD88F33}
+.plw{flex:1;height:100%;position:relative;display:flex;justify-content:center}.plat{height:100%;aspect-ratio:1;max-width:100%;cursor:grab;touch-action:none}.plat:active{cursor:grabbing}
+.vin{position:absolute;top:0;right:0}.dk.b .vin{right:auto;left:0}
+.tp{display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;width:40px;font-size:11px;color:var(--m)}
+input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accent-color:var(--c,var(--a))}
+.cues{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}.cues button{border-color:color-mix(in srgb,var(--k) 60%,transparent);color:var(--m);background:var(--p2);height:30px}
+.cues button.set{background:var(--k);color:#000}
+.loops{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr 1.6fr;gap:4px}.loops button.on{border-color:#7BD88F;color:#7BD88F;background:#7BD88F22}
+.mx{background:var(--s);border:1px solid var(--l);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px}
+.mxs{display:grid;grid-template-columns:1fr 44px 44px 1fr;gap:6px;flex:1}
+.strip{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:2px}.kn{display:flex;flex-direction:column;align-items:center;font-size:9px;color:var(--m)}
+.knob{width:38px;height:38px;cursor:ns-resize;touch-action:none}
+.ch{display:flex;gap:3px;justify-content:center}.meter{width:6px;height:100%;border-radius:2px}.ch input.vr{--c:var(--t)}
+.xf{display:flex;gap:8px;align-items:center}.fx{display:grid;grid-template-columns:1fr 1fr .7fr 1fr;gap:4px}
+.djbot{display:grid;grid-template-columns:1fr 340px;gap:8px;flex:1;min-height:220px}
+.brw,.smp{background:var(--s);border:1px solid var(--l);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;min-height:0}
+.brw .list{flex:1;overflow:auto;max-height:34vh;margin:0}.brw .item{padding:4px 6px}.ldb{min-width:32px}
+.pads{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:1}.pads button{border:1.5px solid var(--k);color:var(--k);background:color-mix(in srgb,var(--k) 14%,transparent);font-size:13px;min-height:54px}
+.pads button:active{background:color-mix(in srgb,var(--k) 40%,transparent)}
+/* Bookshelf */
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:16px 14px;margin-top:8px}.bgrid.crow{grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:112px;overflow-x:auto;padding-bottom:6px}
+.bk{cursor:pointer;min-width:0}.bk:hover .cv{border-color:var(--a)}
+.cv{position:relative;aspect-ratio:.68;border-radius:6px;overflow:hidden;border:1px solid #ffffff22;background:var(--s2)}.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.cv .gen{width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;font-weight:700;font-size:12px;color:#fff;overflow:hidden}
+.cv .fmt{position:absolute;left:4px;bottom:4px;background:#000a;color:#fff;font-size:9px;font-weight:700;padding:1px 4px;border-radius:4px}.cv .fav{position:absolute;right:5px;top:3px;color:var(--a)}
+.cv.mini{width:30px;flex:none}.cv.mini .gen{font-size:0}.minis{display:flex;gap:4px}
+.pb{height:3px;border-radius:2px;background:var(--l);margin-top:5px}.pb i{display:block;height:100%;background:var(--a);border-radius:2px}
+.bt{font-size:13px;font-weight:500;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ba{color:var(--m);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#reader{position:fixed;inset:0;z-index:8;background:var(--rbg,#0b0b0d);display:flex;flex-direction:column}#reader.pdf{--rbg:#0b0b0d}
+.rtop,.rbot{display:flex;gap:8px;align-items:center;padding:6px 12px;background:#0b0c0fee;border-bottom:1px solid var(--l);z-index:2}.rbot{border-top:1px solid var(--l);border-bottom:0}
+.rtop .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rtop .d{color:var(--m);font-size:12px}.rbot button.on{border-color:var(--a);color:var(--a)}
+.rstage{flex:1;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}.rstage.zoomed{overflow:auto;align-items:flex-start;justify-content:flex-start}
+.rpages{display:flex;gap:0;padding:12px;margin:auto}.rpages canvas{box-shadow:0 4px 24px #0008;display:block}
+.rframe{width:100%;height:100%;border:0;background:transparent}
+.bk.picked .cv{outline:3px solid var(--a);outline-offset:2px}.cv .tick{position:absolute;right:5px;bottom:5px;width:22px;height:22px;border-radius:50%;background:#000a;border:2px solid #fff;color:var(--oa);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px}
+.bk.picked .cv .tick{background:var(--a);border-color:var(--a)}.selbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:3}
+.rzone{position:absolute;top:48px;bottom:48px;width:18%;z-index:1;cursor:pointer}.rzone.l{left:0}.rzone.r{right:0}.rstage.zoomed~.rzone{display:none}
+@media (max-width:1100px){.djmain{grid-template-columns:1fr 1fr}.mx{grid-column:1/3;order:3}.djbot{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app">
+  <nav id="nav">
+    <h1><small>AudioVerse</small>Transmission</h1>
+    <button data-tab="library">Library</button>
+    <button data-tab="radio">Radio</button>
+    <button data-tab="tv">TV</button>
+    <button data-tab="dj">DJ</button>
+    <button data-tab="watch">Watch</button>
+    <button data-tab="books">Books</button>
+    <div class="foot">Browser edition · v0.19.3<br>Runs locally. Nothing is uploaded.</div>
+  </nav>
+  <main id="main"></main>
+  <footer>
+    <div class="np"><div class="t" id="npT">Nothing playing</div><div class="d" id="npD">Pick a song or a station</div></div>
+    <button class="icon" id="bPrev" title="Previous">⏮</button>
+    <button class="pri" id="bPlay">Play</button>
+    <button class="icon" id="bNext" title="Next">⏭</button>
+    <span class="time" id="tPos">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0" class="grow">
+    <span class="time" id="tDur">0:00</span>
+    <span class="mut">Vol</span><input type="range" id="vol" min="0" max="100" value="90" style="width:90px">
+  </footer>
+</div>
+<audio id="main-audio" preload="none"></audio>
+<div id="modal"></div>
+
+<!-- pdf.js (Mozilla, Apache License 2.0), bundled unmodified; loaded only when a PDF is opened -->
+<script type="text/plain" id="pdfjs-main">/*__PDFJS__*/</script>
+<script type="text/plain" id="pdfjs-worker">/*__PDFJSWORKER__*/</script>
+<script>
+/*__HLS__*/
+</script>
+<script>
+/*__MPEGTS__*/
+</script>
+<script>
+"use strict";
+const CATALOG = /*__STATIONS__*/;
+const PRESETS = [
+  ["Free · US","https://iptv-org.github.io/iptv/countries/us.m3u"],
+  ["Free · By category","https://iptv-org.github.io/iptv/index.category.m3u"],
+  ["Free · Worldwide","https://iptv-org.github.io/iptv/index.m3u"],
+  ["Free-TV","https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"],
+  ["Pluto TV US","https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_us.m3u"],
+  ["Samsung TV Plus US","https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u"]
+].map(([name,url],i)=>({id:"p"+i,name,url,preset:true}));
+// Transmission TV: AudioVerse's own curated lineup, built in the browser from public lists (same rules as the app).
+const TX_IPTV = c => `https://raw.githubusercontent.com/iptv-org/iptv/master/streams/${c}.m3u`;
+const TX_FAST = n => `https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/${n}.m3u`;
+const TX_FASTL = ["plutotv_us","samsungtvplus_us","plex_us","roku_all"].map(TX_FAST);
+const TX_US = TX_FASTL.concat(["us","us_local"].map(TX_IPTV));
+const TX_AFR = ["ng","gh","za","ke","sn","et"].map(TX_IPTV), TX_CAR = ["jm","tt","bb","ht","bs","gy"].map(TX_IPTV);
+const exactSet = (...a) => new Set(a.map(x => x.toLowerCase()));
+const TX_RULES = [
+  ["Philadelphia", exactSet("CBS News Philadelphia","PhillyCAM"), TX_US],
+  ["News", exactSet("CNN Headlines","NBC News NOW","TYT Network","ABC News Live","CBS News 24/7","LiveNOW from FOX","FOX SOUL","TheGrio","Black Star Network"), TX_US],
+  ["Hip-Hop Videos", exactSet("Vevo Hip-Hop","Vevo True School Hip-Hop","Stingray Hip Hop","XITE Hip-Hop Evolution","XITE Rap Game","Hip-Hop/R&B","TRACE Urban","VH1+ Hip Hop & Rap"), TX_US],
+  ["R&B / Soul Videos", exactSet("Vevo R&B","XITE R&B Classic Jams","XITE R&B Feels","Stingray Soul Storm","XITE 90s Throwback","XITE 60s & 70s Groove"), TX_US],
+  ["Gospel", exactSet("XITE Gospel"), TX_US],
+  ["African American", /\b(BET|Tyler Perry|ALLBLK|Black Family Sitcoms|Black Cinema|Bounce|Ebony|Aspire|TV One|CLEO|REVOLT|Nolly|Afro|Brown Sugar|Kevin Hart|HBCU|Shades of Black|BlackPix|FilmRise Black|Urban TV)\b/i, TX_FASTL],
+  ["Caribbean", null, TX_CAR],
+  ["Africa", null, TX_AFR]
+];
+const TX_FAVS = /*__TVFAVS__*/[]; // ★ My Favorites (audioverse/app/src/main/assets/tv_favorites.txt, inlined at build)
+const TX_FAV_SRC = [TX_FASTL[2]].concat(TX_US.filter(u => u !== TX_FASTL[2])); // Plex first
+const TRANSMISSION = { id: "tx", name: "Transmission TV", preset: true, transmission: true };
+async function buildTransmission(){
+  const urls = [...new Set(TX_RULES.flatMap(r => r[2]).concat(TX_FAV_SRC))];
+  const lists = {};
+  await Promise.all(urls.map(async u => { try { const r = await fetch(u, { credentials: "omit", referrerPolicy: "no-referrer" }); lists[u] = r.ok ? parseM3U(await r.text()) : []; } catch { lists[u] = []; } }));
+  const out = [], seenU = new Set(), seenN = new Set();
+  const clean = n => n.replace(/\s*\((?:\d+[pi]|SD|HD)\)\s*$/i, "").trim();
+  if (TX_FAVS.length) { // favorites first, in the listener's order; each also stays in its own group
+    const byName = new Map();
+    for (const u of TX_FAV_SRC) for (const c of lists[u] || []) { const k = clean(c.name).toLowerCase(); if (!byName.has(k)) byName.set(k, c); }
+    for (const f of TX_FAVS) { const c = byName.get(f.toLowerCase()); if (c) out.push({ i: out.length, name: clean(c.name), url: c.url, group: "★ My Favorites" }); }
+  }
+  for (const [group, match, srcs] of TX_RULES) for (const u of srcs) for (const c of lists[u] || []) {
+    const name = c.name.replace(/\s*\((?:\d+[pi]|SD|HD)\)\s*$/i, "").trim(), key = name.toLowerCase();
+    if (seenU.has(c.url) || seenN.has(key)) continue;
+    const ok = match === null ? true : match instanceof Set ? match.has(key) : match.test(name);
+    if (!ok) continue;
+    seenU.add(c.url); seenN.add(key); out.push({ i: out.length, name, url: c.url, group });
+  }
+  return out;
+}
+const RADIO_CATS = [["featured","Featured"],["all","All radio"],["philly","Philly"],["hiphop","Hip-Hop"],["rnb","R&B"],["gospel","Gospel"],["jazz","Jazz"],["talk","Talk"],["hbcu","HBCU"],["college","College"],["internet","Internet"],["diaspora-afrobeats","Afrobeats"],["diaspora-amapiano","Amapiano"],["diaspora-reggae","Reggae"],["diaspora-uk","UK"],["morning","Morning shows"],["pods","Podcasts"],["siriusxm","SiriusXM"]];
+const WATCH_CATS = new Set(["musictv","wrestling","comedy"]);
+const AUDIO_EXT = new Set("mp3 flac opus ogg oga m4a aac wav aif aiff alac wma".split(" "));
+const VIDEO_EXT = new Set("mp4 m4v mkv webm mov ts m2ts avi".split(" "));
+const ADULT = /(^|[^a-z])(xxx|adult|porn|18\+)([^a-z]|$)/i;
+
+// ---------------- helpers ----------------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return isFinite(s) ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : "LIVE"; };
+const store = { get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const isWeb = u => /^https?:\/\//i.test(u || "");
+function openExternal(url){ if (isWeb(url)) window.open(url, "_blank", "noopener,noreferrer"); }
+
+// ---------------- state ----------------
+const S = {
+  tab: store.get("av.tab", "library"),
+  songs: [], videos: [], folderNames: [], scanning: "",
+  lib: { view: "songs", group: null, q: "" },
+  playlists: store.get("av.playlists", [{ id: 1, name: "Favorites", items: [] }]),
+  radio: { cat: "featured", q: "" },
+  queue: [], qi: -1,
+  // IPTV links are session-only (Council U29): nothing with a login is ever written to browser storage.
+  tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0, recent: [], lists: false, favs: new Set(store.get("av.tv.favs", [])) },
+  dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0, queues: [[], []], autopilot: false, group: null },
+  watch: { yt: null, video: null }
+};
+try { localStorage.removeItem("av.tv.sources"); } catch {} // wipe links saved by older versions' "Remember"
+const stations = CATALOG.stations.filter(s => isWeb(s.url));
+const savePlaylists = () => store.set("av.playlists", S.playlists);
+
+// ---------------- library (folders on this computer) ----------------
+const idb = (() => {
+  let db; const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
+    const r = indexedDB.open("audioverse", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(db = r.result); r.onerror = () => rej(r.error); });
+  return {
+    get: async k => (await open(), new Promise(r => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(undefined); })),
+    set: async (k, v) => (await open(), new Promise(r => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = r; t.onerror = r; }))
+  };
+})();
+
+function songFromFile(file, path){
+  const parts = path.split("/"); const name = parts.pop();
+  const base = name.replace(/\.[^.]+$/, "");
+  let artist = parts.length >= 2 ? parts[parts.length - 2] : "Unknown artist";
+  let album = parts.length >= 1 ? parts[parts.length - 1] : "";
+  let title = base.replace(/^\d{1,3}[\s.\-_]+/, "");
+  const m = title.match(/^(.+?)\s+-\s+(.+)$/); if (m) { artist = m[1]; title = m[2]; }
+  return { id: path, file, title, artist, album, path };
+}
+
+async function* walkHandle(dir, prefix, depth = 0){
+  for await (const [name, h] of dir.entries()) {
+    if (name.startsWith(".")) continue;
+    if (h.kind === "directory") { if (depth < 12) yield* walkHandle(h, prefix + name + "/", depth + 1); }
+    else yield [h, prefix + name];
+  }
+}
+
+async function scanHandles(handles){
+  const songs = [], videos = [];
+  for (const dir of handles) {
+    let n = 0;
+    for await (const [h, path] of walkHandle(dir, dir.name + "/")) {
+      const ext = path.split(".").pop().toLowerCase();
+      if (!AUDIO_EXT.has(ext) && !VIDEO_EXT.has(ext)) continue;
+      if (++n % 50 === 0) { S.scanning = `Scanning ${dir.name} · ${n} files`; render(); }
+      const file = await h.getFile();
+      if (AUDIO_EXT.has(ext)) songs.push(songFromFile(file, path)); else videos.push({ name: file.name, file, folder: dir.name });
+    }
+  }
+  return { songs, videos };
+}
+
+async function addFolder(){
+  if (window.showDirectoryPicker) {
+    try {
+      const dir = await showDirectoryPicker({ mode: "read", id: "audioverse-music" });
+      let saved = []; try { saved = (await idb.get("folders")) || []; } catch {}
+      saved.push(dir); try { await idb.set("folders", saved); } catch {}
+      await rescan(true);
+    } catch (e) { /* cancelled */ }
+  } else $("#dirInput").click();
+}
+
+async function rescan(withPrompt){
+  let handles = [];
+  try { handles = (await idb.get("folders")) || []; } catch { handles = []; }
+  const ok = [];
+  for (const h of handles) {
+    let p = await h.queryPermission?.({ mode: "read" });
+    if (p !== "granted" && withPrompt) p = await h.requestPermission?.({ mode: "read" });
+    if (p === "granted") ok.push(h);
+  }
+  S.folderNames = handles.map(h => h.name); S.needsReconnect = ok.length < handles.length;
+  S.scanning = ok.length ? "Scanning…" : ""; render();
+  const r = await scanHandles(ok);
+  S.songs = r.songs.sort((a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album) || a.path.localeCompare(b.path));
+  S.videos = r.videos; S.scanning = ""; render();
+}
+
+function filesPicked(list){
+  const songs = [], videos = [];
+  for (const f of list) {
+    const path = f.webkitRelativePath || f.name; const ext = path.split(".").pop().toLowerCase();
+    if (AUDIO_EXT.has(ext)) songs.push(songFromFile(f, path)); else if (VIDEO_EXT.has(ext)) videos.push({ name: f.name, file: f, folder: path.split("/")[0] });
+  }
+  S.songs = S.songs.concat(songs); S.videos = S.videos.concat(videos);
+  S.folderNames = [...new Set(S.folderNames.concat(songs.concat(videos).map(x => (x.path || x.folder || "").split("/")[0])))];
+  render();
+}
+
+// ---------------- items & playback ----------------
+const songItem = s => ({ kind: "song", key: "song:" + s.id, title: s.title, sub: `${s.artist}${s.album ? " · " + s.album : ""}`, song: s });
+const stationItem = st => ({ kind: "station", key: "st:" + st.url, title: st.name, sub: st.city || "Live radio", url: st.url, live: true });
+function resolve(entry){ // playlist entry -> item (songs only when their folder is loaded)
+  if (entry.kind === "station") return stationItem({ name: entry.title, city: entry.sub, url: entry.url });
+  const s = S.songs.find(x => x.id === entry.id); return s ? songItem(s) : null;
+}
+const toEntry = it => it.kind === "station" ? { kind: "station", key: it.key, title: it.title, sub: it.sub, url: it.url } : { kind: "song", key: it.key, id: it.song.id, title: it.title, sub: it.sub };
+
+const audio = $("#main-audio"); audio.volume = .9; let objUrl = null;
+function srcFor(it){
+  if (it.kind === "station") return it.url;
+  if (objUrl) URL.revokeObjectURL(objUrl);
+  return objUrl = URL.createObjectURL(it.song.file);
+}
+function playQueue(items, i){
+  if (!items[i]) return; S.queue = items; S.qi = i; startCurrent();
+}
+function startCurrent(){
+  const it = S.queue[S.qi]; if (!it) return;
+  pauseOthers("main");
+  audio.src = srcFor(it); audio.play().catch(e => setNp(it, "Can't play this (" + (e.name || "error") + ")"));
+  setNp(it); render();
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: it.title, artist: it.sub, album: it.live ? "Live radio" : "AudioVerse" });
+  }
+}
+function setNp(it, err){ $("#npT").textContent = it ? it.title : "Nothing playing"; $("#npD").textContent = err || (it ? (it.live ? "● LIVE · " : "") + it.sub : ""); }
+function step(d){ if (!S.queue.length) return; S.qi = (S.qi + d + S.queue.length) % S.queue.length; startCurrent(); }
+audio.addEventListener("ended", () => step(1));
+audio.addEventListener("play", () => $("#bPlay").textContent = "Pause");
+audio.addEventListener("pause", () => $("#bPlay").textContent = "Play");
+audio.addEventListener("error", () => setNp(S.queue[S.qi], "Can't play this stream or file"));
+audio.addEventListener("timeupdate", () => {
+  const live = !isFinite(audio.duration);
+  $("#tPos").textContent = fmt(audio.currentTime); $("#tDur").textContent = live ? "LIVE" : fmt(audio.duration);
+  if (!seeking) $("#seek").value = live ? 0 : (audio.currentTime / audio.duration * 1000) || 0;
+});
+let seeking = false;
+$("#seek").addEventListener("input", () => seeking = true);
+document.addEventListener("change", e => { const t = e.target; if (t.dataset && t.dataset.act === "tvapp" && t.value) {
+  if (S.tv.playing) { tvStop(); S.tv.playing = null; render(); } // frees the tuner / stream slot
+  const u = t.value; t.value = ""; if (/^https:\/\/[a-z0-9.-]+\//i.test(u)) window.open(u, "_blank", "noopener,noreferrer"); } });
+$("#seek").addEventListener("change", e => { seeking = false; if (isFinite(audio.duration)) audio.currentTime = e.target.value / 1000 * audio.duration; });
+$("#vol").addEventListener("input", e => audio.volume = e.target.value / 100);
+$("#bPlay").onclick = () => { if (!audio.src) { if (S.queue.length) startCurrent(); return; } audio.paused ? (pauseOthers("main"), audio.play()) : audio.pause(); };
+$("#bPrev").onclick = () => audio.currentTime > 3 && isFinite(audio.duration) ? audio.currentTime = 0 : step(-1);
+$("#bNext").onclick = () => step(1);
+if ("mediaSession" in navigator) {
+  navigator.mediaSession.setActionHandler("play", () => audio.play());
+  navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+  navigator.mediaSession.setActionHandler("nexttrack", () => step(1));
+  navigator.mediaSession.setActionHandler("previoustrack", () => step(-1));
+}
+/** One thing at a time, except the two DJ decks which mix. */
+function pauseOthers(who){
+  if (who !== "main") audio.pause();
+  if (who !== "tv") { const v = $("#tvVideo"); v && v.pause(); }
+  if (who !== "watch") { const v = $("#watchVideo"); v && v.pause(); if (S.watch.yt) { S.watch.yt = null; } }
+  if (who !== "dj") DJ.pauseAll();
+}
+document.addEventListener("keydown", e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== "range";
+  if (S.tab === "tv" && S.tv.playing && !typing && !$("#modal").innerHTML) {
+    if (["ArrowUp", "PageUp", "ChannelUp"].includes(e.key)) { e.preventDefault(); tvStep(1); return; }
+    if (["ArrowDown", "PageDown", "ChannelDown"].includes(e.key)) { e.preventDefault(); tvStep(-1); return; }
+    if (e.key === "f" || e.key === "F") { const v = $("#tvVideo"); if (v) (document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen?.())?.catch?.(() => {}); return; }
+  }
+  if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); $("#bPlay").click(); }
+});
+
+// ---------------- playlists ----------------
+function inList(pid, key){ return S.playlists.find(p => p.id === pid)?.items.some(e => e.key === key); }
+function toggleFav(it){
+  const fav = S.playlists[0];
+  fav.items = inList(1, it.key) ? fav.items.filter(e => e.key !== it.key) : fav.items.concat(toEntry(it));
+  savePlaylists(); render();
+}
+function addToPlaylist(it){
+  modal(`<h3>Add to playlist</h3><div class="mut">${esc(it.title)}</div><div class="list">${S.playlists.map(p =>
+    `<div class="item" data-act="pladd" data-p="${p.id}"><div class="grow t">${esc(p.name)}</div><span class="mut">${inList(p.id, it.key) ? "added" : p.items.length}</span></div>`).join("")}</div>
+    <div class="row" style="margin-top:8px"><input type="text" id="newPl" placeholder="New playlist" maxlength="40" class="grow"><button data-act="plnew">Create & add</button><button data-act="close">Close</button></div>`);
+  S.pending = it;
+}
+
+// ---------------- radio ----------------
+function radioView(){
+  const { cat, q } = S.radio; let list;
+  if (cat === "featured") list = CATALOG.featured.map(n => stations.find(s => s.name === n)).filter(Boolean);
+  else if (cat === "all") list = stations.filter(s => s.type === "audio");
+  else list = stations.filter(s => s.cat === cat && (!WATCH_CATS.has(s.cat) || s.type === "audio"));
+  const qq = q.trim().toLowerCase();
+  if (qq) list = (cat === "featured" ? stations : list).filter(s => (s.name + " " + s.city + " " + s.tags).toLowerCase().includes(qq));
+  return list;
+}
+
+// ---------------- TV (M3U) ----------------
+function parseM3U(text){
+  const out = []; let name = null, group = null, grp = null, ua = null;
+  for (let raw of text.split(/\r?\n/)) {
+    const line = raw.trim().replace(/^﻿/, ""); if (!line) continue;
+    if (/^#EXTINF/i.test(line)) {
+      const body = line.slice(line.indexOf(":") + 1); let inQ = false, c = -1;
+      for (let i = 0; i < body.length; i++) { if (body[i] === '"') inQ = !inQ; else if (body[i] === "," && !inQ) { c = i; break; } }
+      const head = c >= 0 ? body.slice(0, c) : body; const title = c >= 0 ? body.slice(c + 1).trim() : "";
+      const attrs = {}; head.replace(/([A-Za-z0-9_-]+)="([^"]*)"/g, (_, k, v) => attrs[k.toLowerCase()] = v.trim());
+      name = title || attrs["tvg-name"] || ""; group = attrs["group-title"] || null;
+    } else if (/^#EXTGRP:/i.test(line)) grp = line.slice(8).trim() || null;
+    else if (line.startsWith("#")) continue;
+    else if (isWeb(line)) {
+      if (out.length >= 100000) break;
+      out.push({ i: out.length, name: name || `Channel ${out.length + 1}`, url: line, group: group || grp || "Other" });
+      name = group = grp = null;
+    } else { name = group = grp = null; }
+  }
+  return out;
+}
+async function tvSelect(id){
+  if (id === HOME_ID) {
+    if (S.tv.sel !== HOME_ID) { tvStop(); S.tv.playing = null; }
+    Object.assign(S.tv, { sel: id, loading: !!H.token, err: "", channels: [], group: null, q: "", recent: S.tv.sel === id ? S.tv.recent : [] }); render();
+    await homeProbeProxy(); await homeLoad(); render(); return;
+  }
+  const src = [TRANSMISSION].concat(PRESETS, S.tv.sources).find(s => s.id === id); if (!src) return;
+  Object.assign(S.tv, { sel: id, loading: true, err: "", channels: [], group: null, q: "", recent: S.tv.sel === id ? S.tv.recent : [] }); render();
+  try {
+    if (src.transmission) {
+      const all = S.tv.txCache || (S.tv.txCache = await buildTransmission());
+      const kept = S.tv.showAdult ? all : all.filter(c => !ADULT.test(c.group));
+      Object.assign(S.tv, { channels: kept, hidden: all.length - kept.length, loading: false, err: kept.length ? "" : "Couldn't build Transmission TV right now" });
+      render(); return;
+    }
+    let text = src.text;
+    if (!text) {
+      const r = await fetch(src.url, { credentials: "omit", referrerPolicy: "no-referrer" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      text = await r.text();
+    }
+    const all = parseM3U(text);
+    const kept = S.tv.showAdult ? all : all.filter(c => !ADULT.test(c.group));
+    Object.assign(S.tv, { channels: kept, hidden: all.length - kept.length, loading: false, err: kept.length ? "" : "No channels found" });
+  } catch (e) {
+    S.tv.loading = false;
+    S.tv.err = /HTTP/.test(e.message) ? `The provider answered ${e.message}.` :
+      "Couldn't load this list in the browser. Provider links often block browsers (CORS) or use http on an https page. The free lists work; for a provider list, download the .m3u and use Open file, or use the Android app.";
+  }
+  render();
+}
+let hls = null, mts = null;
+function tvStop(keepLive){ if (!keepLive && typeof homeClose === "function") homeClose(); try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
+function tvPlay(ch){
+  S.tv.playing = ch; S.tv.recent = [ch].concat(S.tv.recent.filter(c => c.i !== ch.i)).slice(0, 8); render();
+  requestAnimationFrame(() => document.querySelector("#main .item.on[data-act=tvplay]")?.scrollIntoView({ block: "nearest" }));
+  if (ch.home) { pauseOthers("tv"); S.tv.perr = ""; homePlay(ch); return; }
+  const v = $("#tvVideo"); tvStop(); pauseOthers("tv");
+  const url = ch.url, isTs = /\.ts(\?|$)/i.test(url), isHls = /\.m3u8(\?|$)/i.test(url);
+  const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
+  S.tv.perr = "";
+  if (!isTs && v.canPlayType("application/vnd.apple.mpegurl")) { v.src = url; v.play().catch(() => {}); return; } // Safari: native HLS
+  const tryHls = () => {
+    if (!window.Hls || !Hls.isSupported()) return fail("This browser can't play HLS streams.");
+    hls = new Hls({ lowLatencyMode: true }); hls.loadSource(url); hls.attachMedia(v);
+    hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) fail("Can't play this channel (" + d.details + "). It may be offline or block browsers."); });
+  };
+  if ((isTs || !isHls) && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
+    mts = mpegts.createPlayer({ type: "mpegts", isLive: true, url }, { enableWorker: false });
+    mts.attachMediaElement(v); mts.load(); v.play().catch(() => {});
+    mts.on(mpegts.Events.ERROR, () => { if (!isTs) { tvStop(); tryHls(); } else fail("Can't play this channel. It may be offline or block browsers."); });
+    return;
+  }
+  tryHls();
+}
+function tvStep(d){
+  const list = tvVisible(); const i = list.findIndex(c => c.i === S.tv.playing?.i);
+  if (list.length) tvPlay(list[(i + d + list.length) % list.length]);
+}
+// Favorites: keyed by Home TV channel id, or group + name for playlists (never the stream link, which can carry a login).
+// Streaming services: opened in a new tab on their own sites (nothing is shared with them).
+const STREAM_SITES = [["Tablo", "https://my.tablo.tv/"], ["Netflix", "https://www.netflix.com/browse"], ["Hulu", "https://www.hulu.com/hub/home"], ["Disney+", "https://www.disneyplus.com/home"], ["Starz", "https://www.starz.com/us/en/"]];
+const FAVG = "\u2605 Favorites";
+const favKey = c => c.home ? "h:" + c.home : "n:" + c.group + "|" + c.name;
+const isFav = c => S.tv.favs.has(favKey(c));
+function tvToggleFav(c){ const k = favKey(c); if (!S.tv.favs.delete(k)) { if (S.tv.favs.size >= 2000) return; S.tv.favs.add(k); }
+  store.set("av.tv.favs", [...S.tv.favs]); if (S.tv.group === FAVG && !S.tv.channels.some(isFav)) S.tv.group = null; render(); }
+const tvVisible = () => { const q = S.tv.q.trim().toLowerCase(); return S.tv.channels.filter(c => (!S.tv.group || (S.tv.group === FAVG ? isFav(c) : c.group === S.tv.group)) && (!q || c.name.toLowerCase().includes(q))); };
+function tvAddLink(name, url){
+  if (!isWeb(url)) return "Paste the full link, starting with http:// or https://";
+  const src = { id: "u" + Date.now(), name: (name || "My IPTV").slice(0, 30), url };
+  S.tv.sources.push(src); tvSelect(src.id); return "";
+}
+function tvAddText(name, text){
+  const src = { id: "u" + Date.now(), name: (name || "Pasted list").slice(0, 30), text }; S.tv.sources.push(src); tvSelect(src.id);
+}
+
+// ---------------- Home TV (Emby / Jellyfin Live TV) ----------------
+// Signs in to your own Emby or Jellyfin server and plays its Live TV (Tablo through Tablo2Plex,
+// Gamma through the Xtream Tuner plugin). The password is sent once and never stored; only the
+// server's session token is kept, and only if "Remember" is ticked. The token travels as a header,
+// never in a URL. Each playing channel holds a tuner; ✕, another channel or leaving TV frees it.
+const HOME_ID = "home";
+const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", remember: false }, store.get("av.home", {}));
+H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
+H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.19.3"` + (H.token ? `, Token="${H.token}"` : "");
+const homeBase = () => H.url.replace(/\/+$/, "");
+function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
+function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
+  return location.protocol === "https:" && /^http:/i.test(url);
+}
+async function homeApi(path, opt = {}){
+  const headers = { "X-Emby-Authorization": homeAuthHeader(), "Authorization": homeAuthHeader(), ...(opt.json ? { "Content-Type": "application/json" } : {}) };
+  if (H.token) headers["X-Emby-Token"] = H.token;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), opt.timeout || 12000);
+  try {
+    const r = await fetch(homeBase() + path, { method: opt.method || "GET", headers, body: opt.json ? JSON.stringify(opt.json) : undefined,
+      credentials: H.proxy ? "same-origin" : "omit", referrerPolicy: "no-referrer", keepalive: !!opt.keepalive, signal: ctl.signal, cache: "no-store" });
+    if (opt.raw) return r;
+    if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+    const ct = r.headers.get("content-type") || ""; return ct.includes("json") ? r.json() : null;
+  } finally { clearTimeout(t); }
+}
+const homeErr = e => e.status === 401 ? "The server ended this sign-in. Sign in again." :
+  e.status === 403 ? "Cloudflare Access refused the browser. Use the AudioVerse edition on your own domain (it signs you in with email), or the Android app." :
+  e.status ? `The server answered HTTP ${e.status}.` :
+  "Home server not reachable. At home: is the Mac Mini on, and is this computer on the same network as the address? Away: use the AudioVerse address on your domain.";
+// On your own domain, the page's Worker forwards /emby to the Mac through the tunnel (see web/home-proxy).
+async function homeProbeProxy(){
+  try { const r = await fetch("/emby/System/Info/Public", { credentials: "same-origin", cache: "no-store" });
+    H.proxy = r.ok && (r.headers.get("content-type") || "").includes("json"); } catch { H.proxy = false; }
+  if (H.proxy && !H.url) H.url = location.origin + "/emby";
+  if (H.url.startsWith(location.origin + "/emby")) H.proxy = true;
+}
+async function homeSignIn(url, user, pw, remember){
+  url = url.trim().replace(/\/+$/, ""); if (!/^https?:\/\//i.test(url) && !url.startsWith("/")) url = "http://" + url;
+  if (url.startsWith("/")) url = location.origin + url;
+  if (homeBlocked(url)) return "This page is on https, so the browser won't call an http:// address. Open the downloaded AudioVerse.html on the home network, or use AudioVerse on your own domain.";
+  Object.assign(H, { url, token: "", remember: !!remember }); H.proxy = url.startsWith(location.origin + "/emby");
+  try {
+    const o = await homeApi("/Users/AuthenticateByName", { method: "POST", json: { Username: user.trim(), Pw: pw } });
+    if (!o || !o.AccessToken) return "The server didn't return a login.";
+    Object.assign(H, { token: o.AccessToken, uid: o.User?.Id || "", sid: o.ServerId || "", user: o.User?.Name || user.trim() });
+    homeSave(); return "";
+  } catch (e) { return e.status === 401 ? "Wrong username or password." : homeErr(e); }
+}
+async function homeSignOut(){
+  await homeClose(); try { if (H.token) await homeApi("/Sessions/Logout", { method: "POST", timeout: 5000 }); } catch {}
+  Object.assign(H, { token: "", uid: "", sid: "", user: "" }); homeSave();
+  if (S.tv.sel === HOME_ID) Object.assign(S.tv, { channels: [], err: "", playing: null });
+}
+async function homeLoad(){
+  if (!H.token) { Object.assign(S.tv, { loading: false, err: "" }); return; }
+  try {
+    // Page through every channel (antenna + thousands of IPTV channels); one capped request dropped some.
+    const raw = []; const seen = new Set();
+    for (let start = 0; start < 20000;) {
+      const o = await homeApi(`/LiveTv/Channels?UserId=${encodeURIComponent(H.uid)}&EnableImages=false&EnableUserData=false&SortBy=SortName&StartIndex=${start}&Limit=1000`, { timeout: 30000 });
+      const page = o?.Items || []; page.forEach(c => { if (!seen.has(c.Id)) { seen.add(c.Id); raw.push(c); } });
+      start += page.length; if (page.length < 1000 || start >= (o?.TotalRecordCount ?? start)) break;
+    }
+    const num = s => { const [a, b] = String(s || "").split("."); return [parseInt(a) || 9999, parseInt(b) || 0]; };
+    const items = raw.map(c => ({ id: c.Id, num: c.ChannelNumber || c.Number || "", name: c.Name || "Channel" }))
+      .sort((x, y) => { const [a1, a2] = num(x.num), [b1, b2] = num(y.num); return a1 - b1 || a2 - b2 || x.name.localeCompare(y.name); });
+    const chans = items.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: num(c.num)[0] < 1000 ? "Antenna" : "IPTV", url: "" }));
+    if (H.remember) { store.set("av.home.ch", items); store.set("av.home.at", H.cachedAt = Date.now()); }
+    Object.assign(S.tv, { channels: chans, loading: false, err: chans.length ? "" : "Signed in, but the server has no Live TV channels yet. Add the Tablo tuner or the Xtream Tuner in the server's Live TV settings." });
+  } catch (e) {
+    if (e.status === 401) { Object.assign(H, { token: "" }); homeSave(); }
+    const saved = H.remember ? store.get("av.home.ch", []) : [];
+    const chans = saved.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: "Saved list", url: "" }));
+    Object.assign(S.tv, { channels: e.status === 401 ? [] : chans, loading: false,
+      err: homeErr(e) + (chans.length && e.status !== 401 ? ` Showing the list saved ${new Date(H.cachedAt).toLocaleString()}; channels play once the server is back.` : "") });
+  }
+}
+async function homeClose(keepalive){
+  const s = H.live; H.live = null; if (!s || !H.token) return;
+  try { if (s.session) await homeApi(`/Videos/ActiveEncodings?DeviceId=${encodeURIComponent(H.dev)}&PlaySessionId=${encodeURIComponent(s.session)}`, { method: "DELETE", raw: true, keepalive, timeout: 5000 }); } catch {}
+  try { if (s.ls) await homeApi(`/LiveStreams/Close?LiveStreamId=${encodeURIComponent(s.ls)}`, { method: "POST", raw: true, keepalive, timeout: 5000 }); } catch {}
+}
+const stripKey = u => { const q = u.indexOf("?"); if (q < 0) return u;
+  const kept = u.slice(q + 1).split("&").filter(p => p && !["api_key", "apikey", "x-emby-token"].includes(p.split("=")[0].toLowerCase()));
+  return u.slice(0, q) + (kept.length ? "?" + kept.join("&") : ""); };
+async function homeOpen(id){
+  const rate = 12000000;
+  const profile = { MaxStreamingBitrate: rate, DirectPlayProfiles: [], TranscodingProfiles: [{ Container: "ts", Type: "Video", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac", Context: "Streaming", MaxAudioChannels: "2" }] };
+  const info = await homeApi(`/Items/${encodeURIComponent(id)}/PlaybackInfo?UserId=${encodeURIComponent(H.uid)}&AutoOpenLiveStream=true&IsPlayback=true&MaxStreamingBitrate=${rate}`,
+    { method: "POST", json: { UserId: H.uid, DeviceProfile: profile, AutoOpenLiveStream: true, MaxStreamingBitrate: rate }, timeout: 30000 });
+  const ms = info?.MediaSources?.[0]; if (!ms) throw new Error("no source");
+  const ls = ms.LiveStreamId || null, session = info.PlaySessionId || null;
+  const path = ms.TranscodingUrl || `/Videos/${id}/master.m3u8?MediaSourceId=${ms.Id}&DeviceId=${H.dev}&VideoCodec=h264&AudioCodec=aac&MaxStreamingBitrate=${rate}&TranscodingMaxAudioChannels=2` + (ls ? "&LiveStreamId=" + ls : "") + (session ? "&PlaySessionId=" + session : "");
+  return { url: stripKey(/^https?:/i.test(path) ? path : homeBase() + (path.startsWith("/") ? "" : "/") + path), ls, session };
+}
+async function homePlay(ch, isRetry){
+  const v = $("#tvVideo"); const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
+  if (!isRetry) H.retries = 0;
+  tvStop(true); await homeClose();
+  if (S.tv.playing !== ch) return;
+  if (!window.Hls || !Hls.isSupported()) return fail("This browser can't play Home TV (it needs Media Source support). Use Chrome, Edge or Safari 17+.");
+  fail(isRetry ? `Reconnecting… ${H.retries}/3` : "Tuning…");
+  let s; try { s = await homeOpen(ch.home); } catch (e) { return fail(e.message === "no source" ? "The server couldn't tune this channel. Is Tablo2Plex running, and is a tuner free?" : homeErr(e)); }
+  if (S.tv.playing !== ch) { H.live = s; homeClose(); return; }
+  H.live = s; const origin = new URL(s.url).origin;
+  const policy = (n, ttfb) => ({ default: { maxTimeToFirstByteMs: ttfb, maxLoadTimeMs: 60000, timeoutRetry: { maxNumRetry: n, retryDelayMs: 1000, maxRetryDelayMs: 8000 }, errorRetry: { maxNumRetry: n, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } });
+  hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 10, manifestLoadPolicy: policy(6, 30000), playlistLoadPolicy: policy(10, 15000), fragLoadPolicy: policy(10, 20000),
+    xhrSetup: (xhr, u) => { try { if (new URL(u, location.href).origin === origin) { if (!xhr.readyState) xhr.open("GET", u, true); xhr.setRequestHeader("X-Emby-Token", H.token); } } catch {} } });
+  hls.loadSource(s.url); hls.attachMedia(v);
+  hls.on(Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); });
+  hls.on(Hls.Events.FRAG_BUFFERED, () => { if (H.retries || /Tuning|Reconnecting/.test(S.tv.perr)) { H.retries = 0; fail(""); } });
+  let mediaFixes = 0;
+  hls.on(Hls.Events.ERROR, (_, d) => {
+    if (!d.fatal) return;
+    if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaFixes++ < 2) { hls.recoverMediaError(); return; }
+    if (H.retries < 3 && S.tv.playing === ch) { H.retries++; setTimeout(() => S.tv.playing === ch && homePlay(ch, true), 1500); return; }
+    fail("Lost the channel (" + d.details + "). Press the channel again, or check the Mac Mini.");
+  });
+}
+window.addEventListener("pagehide", () => homeClose(true));
+
+/*__DJPRO__*/
+
+// ---------------- modal ----------------
+function modal(html){ $("#modal").innerHTML = html ? `<div class="modal"><div>${html}</div></div>` : ""; }
+
+// ---------------- render ----------------
+function render(){
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
+  const m = $("#main"); const keepScroll = m.scrollTop;
+  const tvVideo = $("#tvVideo"), watchVideo = $("#watchVideo"), ytFrame = $("#ytFrame");
+  m.innerHTML = VIEWS[S.tab]();
+  // Keep live <video> elements playing across re-renders.
+  const slotTv = $("#tvSlot"); if (slotTv && tvVideo) slotTv.replaceWith(tvVideo); else if (slotTv) slotTv.outerHTML = '<video id="tvVideo" controls playsinline></video>';
+  const slotW = $("#watchSlot"); if (slotW && watchVideo) slotW.replaceWith(watchVideo); else if (slotW) slotW.outerHTML = '<video id="watchVideo" controls playsinline></video>';
+  // Keep the Music TV embed from reloading on every redraw.
+  const slotY = $("#ytSlot");
+  if (slotY) {
+    if (ytFrame && ytFrame.dataset.src === slotY.dataset.src) slotY.replaceWith(ytFrame);
+    else { const f = document.createElement("iframe"); f.id = "ytFrame"; f.dataset.src = slotY.dataset.src; f.src = slotY.dataset.src;
+      f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin"; slotY.replaceWith(f); }
+  }
+  const slotD = $("#djSlot"); if (slotD) { slotD.replaceWith(DJX.root()); DJX.refresh(); }
+  m.classList.toggle("djmode", S.tab === "dj");
+  m.scrollTop = keepScroll;
+}
+const itemRow = (it, i, act, on) => `<div class="item ${on ? "on" : ""}" data-act="${act}" data-i="${i}"><div class="grow"><div class="t">${esc(it.title)}</div><div class="d">${esc(it.sub)}</div></div>
+  ${it.live ? '<span class="badge">LIVE</span>' : ""}<button class="icon" data-act="fav" data-i="${i}" title="Favorite">${inList(1, it.key) ? "♥" : "♡"}</button><button class="icon" data-act="add" data-i="${i}" title="Add to playlist">+</button></div>`;
+const playingKey = () => S.queue[S.qi]?.key;
+
+function homeCard(){
+  if (H.token) return `<div class="row mut" style="font-size:12px"><span class="grow">Live TV from your home server (Tablo antenna tuners, Gamma IPTV). Each channel uses one tuner while it plays; ✕ frees it. Signed in as ${esc(H.user)} · ${esc(H.url.replace(/^https?:\/\//, ""))}${H.remember ? " · remembered on this device" : " · this tab only"}</span>
+    <button class="link" data-act="homereload">Reload</button><button class="link" data-act="homeout">Sign out</button></div>`;
+  const def = H.url || (H.proxy ? location.origin + "/emby" : (location.protocol === "https:" ? "" : "http://192.168.86.193:8096"));
+  return `<div class="card"><b>Sign in to your Emby or Jellyfin server</b>
+    <div class="mut" style="font-size:12px;margin:4px 0">${H.proxy ? "This page reaches your Mac through your own domain, so it works at home and away." : location.protocol === "https:" ? "On this https address only an https server works. At home, open the downloaded AudioVerse.html instead and use http://192.168.86.193:8096, or use AudioVerse on your own domain." : "At home use the Mac Mini's address on the same network, e.g. http://192.168.86.193:8096. Chrome may ask to allow local network access: allow it."}</div>
+    <input type="text" id="homeUrl" placeholder="Server address" value="${esc(def)}" autocomplete="off" style="margin-top:6px">
+    <input type="text" id="homeUser" placeholder="Username" autocomplete="username" style="margin-top:6px" value="${esc(H.user)}">
+    <input type="password" id="homePw" placeholder="Password" autocomplete="current-password" style="margin-top:6px">
+    <label class="mut" style="font-size:12px;display:block;margin-top:6px"><input type="checkbox" id="homeRem" ${H.remember ? "checked" : ""}> Remember on this device (keeps a session token, never the password; leave off on shared computers)</label>
+    <div class="row" style="margin-top:8px"><button class="pri" data-act="homein">Sign in</button><span class="warn" id="homeErr"></span></div></div>`;
+}
+const VIEWS = {
+  library(){
+    const L = S.lib; const views = [["songs", "Songs"], ["artists", "Artists"], ["albums", "Albums"], ["playlists", "Playlists"]];
+    let body = "", items = [];
+    const q = L.q.trim().toLowerCase();
+    if (L.view === "playlists" && L.group == null) {
+      body = `<div class="row"><input type="text" id="plName" placeholder="New playlist name" maxlength="40" class="grow" style="max-width:280px"><button data-act="plcreate">+ New playlist</button></div>` +
+        S.playlists.map(p => `<div class="item" data-act="group" data-g="${p.id}"><div class="grow t">${esc(p.name)}</div><span class="mut">${p.items.length} ›</span></div>`).join("");
+    } else if ((L.view === "artists" || L.view === "albums") && L.group == null) {
+      const key = L.view === "artists" ? "artist" : "album"; const counts = {};
+      S.songs.forEach(s => counts[s[key] || "—"] = (counts[s[key] || "—"] || 0) + 1);
+      body = Object.keys(counts).sort((a, b) => a.localeCompare(b)).filter(k => !q || k.toLowerCase().includes(q))
+        .map(k => `<div class="item" data-act="group" data-g="${esc(k)}"><div class="grow t">${esc(k)}</div><span class="mut">${counts[k]} ›</span></div>`).join("") || '<div class="mut">Nothing yet.</div>';
+    } else {
+      if (L.view === "playlists") { const p = S.playlists.find(p => String(p.id) === String(L.group)); items = p ? p.items.map(resolve).filter(Boolean) : []; }
+      else if (L.view === "artists") items = S.songs.filter(s => s.artist === L.group).map(songItem);
+      else if (L.view === "albums") items = S.songs.filter(s => s.album === L.group).map(songItem);
+      else items = S.songs.map(songItem);
+      if (q) items = items.filter(it => (it.title + " " + it.sub).toLowerCase().includes(q));
+      S.libItems = items;
+      body = items.slice(0, 3000).map((it, i) => itemRow(it, i, "libplay", it.key === playingKey())).join("") ||
+        `<div class="mut">${S.songs.length ? "No matches." : "Add a music folder to start (your Music folder, an external drive like a Samsung T5…)."}</div>`;
+    }
+    const back = L.group != null ? `<div class="row"><button class="link" data-act="group" data-g="">‹ All ${L.view}</button><b>${esc(L.view === "playlists" ? S.playlists.find(p => String(p.id) === String(L.group))?.name : L.group)}</b>
+      ${L.view === "playlists" && String(L.group) !== "1" ? '<button class="link warn" data-act="pldel">Delete playlist</button>' : ""}</div>` : "";
+    return `<div class="row"><div class="grow"><h2>Library</h2><div class="sub ${S.scanning ? "amber" : ""}">${esc(S.scanning || `${S.songs.length} songs · ${S.folderNames.length} folders · ${S.playlists.length} playlists`)}</div></div>
+      <button data-act="addfolder">+ Add music folder</button><button data-act="rescan">Rescan</button></div>
+      ${S.needsReconnect ? '<div class="card">Your saved folders need permission again in this browser session. <button class="pri" data-act="reconnect">Reconnect folders</button></div>' : ""}
+      ${!window.showDirectoryPicker ? '<div class="mut" style="font-size:12px">This browser picks folders once per visit (Chrome or Edge remember them). Files never leave this computer.</div>' : ""}
+      <div class="chips">${views.map(([k, l]) => `<span class="chip ${L.view === k ? "on" : ""}" data-act="libview" data-k="${k}">${l}</span>`).join("")}</div>
+      <input type="search" id="libQ" placeholder="Search your music" value="${esc(L.q)}">
+      ${back}<div class="list">${body}</div>`;
+  },
+  radio(){
+    const list = radioView(); S.radioItems = list;
+    return `<div class="row"><div class="grow"><h2>Radio</h2><div class="sub">Transmission Across the Diaspora · ${stations.filter(s => s.type === "audio").length} live stations</div></div>
+      <button data-act="shuffle">Shuffle</button></div>
+      <input type="search" id="radioQ" placeholder="Search stations, cities, genres" value="${esc(S.radio.q)}">
+      <div class="chips">${RADIO_CATS.map(([k, l]) => `<span class="chip ${S.radio.cat === k ? "on" : ""}" data-act="rcat" data-k="${k}">${l}</span>`).join("")}</div>
+      <div class="list">${list.map((st, i) => st.type === "audio" ? itemRow(stationItem(st), i, "rplay", "st:" + st.url === playingKey())
+        : `<div class="item" data-act="ropen" data-i="${i}"><div class="grow"><div class="t">${esc(st.name)}</div><div class="d">${esc([st.city, st.tags].filter(Boolean).join(" · "))}</div></div><span class="mut">${st.type === "spotify" ? "Spotify ↗" : "Open ↗"}</span></div>`).join("") || '<div class="mut">No stations match.</div>'}</div>`;
+  },
+  tv(){
+    const T = S.tv; const mine = T.sources, cur = [TRANSMISSION].concat(PRESETS, mine).find(s => s.id === T.sel);
+    const groups = {}; T.channels.forEach(c => groups[c.group] = (groups[c.group] || 0) + 1); const favN = T.channels.filter(isFav).length;
+    const vis = tvVisible(); S.tvItems = vis;
+    const compact = T.playing && !T.lists;
+    const recent = T.recent.length > 1 ? `<div class="mut" style="font-size:12px">Recent</div><div class="chips">${T.recent.map((c, k) => `<span class="chip ${T.playing?.i === c.i ? "on" : ""}" data-act="tvrecent" data-n="${k}">${esc(c.name)}</span>`).join("")}</div>` : "";
+    const player = `<div style="${T.playing ? "" : "display:none"}"><div id="tvSlot"></div>
+        <div class="row"><b class="grow">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span>
+        <button data-act="tvprev" title="Previous channel (↓)">◀ CH</button><button data-act="tvnext" title="Next channel (↑)">CH ▶</button><button data-act="tvfull" title="Full screen (F)">⛶</button><button class="icon" data-act="tvstop" title="Stop">✕</button></div>
+        <div class="mut" style="font-size:11px">↑ / ↓ change channel · F full screen</div></div>`;
+    if (compact) return `<div class="row"><div class="grow mut" style="font-size:13px">${esc(cur?.name || "TV")} · ${T.channels.length} channels</div><button class="link" data-act="tvlists" data-k="1">Lists ▾</button></div>
+      ${player}${recent}
+      <input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
+      <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${favN ? `<span class="chip ${T.group === FAVG ? "on" : ""}" data-act="tvgroup" data-k="${FAVG}">${FAVG} (${favN})</span>` : ""}${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
+      <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><button class="icon" data-act="tvfav" data-i="${i}" title="${isFav(c) ? "Remove from favorites" : "Add to favorites"}" style="${isFav(c) ? "color:#f5a623" : ""}">${isFav(c) ? "★" : "☆"}</button><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
+    return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<select class="link" data-act="tvapp" aria-label="Open a streaming service" style="width:auto"><option value="">Apps ▾</option>${STREAM_SITES.map(a => `<option value="${a[1]}">${a[0]} ↗</option>`).join("")}</select><button data-act="tvadd">+ Add playlist</button></div>
+      <div class="mut" style="font-size:12px">Your playlists</div><div class="chips"><span class="chip ${T.sel === HOME_ID ? "on" : ""}" data-act="tvsel" data-k="${HOME_ID}">Home TV · Emby</span>${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>
+      ${T.sel === HOME_ID ? homeCard() : ""}
+      ${T.freeOn ? `<div class="row mut" style="font-size:12px"><span class="grow">Free channels (no login, third-party)</span><button class="link" data-act="tvfree" data-k="0">Turn off</button></div>
+      <div class="chips">${[TRANSMISSION].concat(PRESETS).map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>`
+      : `<div class="card"><b>Free channel lists</b><div class="mut" style="font-size:12px;margin:4px 0">Transmission TV (our curated lineup) plus six public playlists (IPTV-Org, Free-TV, Pluto TV US, Samsung TV Plus US). Third-party and unofficial: AudioVerse doesn't host or vouch for them, channels come and go, and loading them shows your IP address to the list and stream hosts.</div><button data-act="tvfree" data-k="1">Turn on free lists</button></div>`}
+      ${cur ? `<div class="row mut" style="font-size:12px"><span class="grow">${cur.transmission ? "AudioVerse's own lineup, built in this browser from public lists: Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa." : cur.preset ? "Public, unofficial, community-run list: some channels will be offline." : "This session only. Close the tab and it's gone."}</span>
+        <button class="link" data-act="tvreload">Reload</button>${cur.preset ? "" : '<button class="link" data-act="tvremove">Remove</button>'}</div>` : ""}
+      ${T.hidden || T.showAdult ? `<div class="row mut" style="font-size:12px"><span class="grow">${T.showAdult ? "Adult channels shown" : T.hidden + " adult channels hidden"}</span><button class="link" data-act="tvadult">${T.showAdult ? "Hide" : "Show"}</button></div>` : ""}
+      ${player}${recent}
+      ${T.err ? `<div class="card warn">${esc(T.err)}</div>` : ""}
+      ${T.channels.length ? `<input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
+        <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${favN ? `<span class="chip ${T.group === FAVG ? "on" : ""}" data-act="tvgroup" data-k="${FAVG}">${FAVG} (${favN})</span>` : ""}${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
+        <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><button class="icon" data-act="tvfav" data-i="${i}" title="${isFav(c) ? "Remove from favorites" : "Add to favorites"}" style="${isFav(c) ? "color:#f5a623" : ""}">${isFav(c) ? "★" : "☆"}</button><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>` : ""}`;
+  },
+  dj(){ return `<div id="djSlot"></div>`; },
+  watch(){
+    const tv = stations.filter(s => s.type === "tv" && s.ytChannel), more = stations.filter(s => WATCH_CATS.has(s.cat) && s.type !== "tv");
+    const yt = tv.find(s => s.ytChannel === S.watch.yt);
+    const list = "UU" + (S.watch.yt || "").replace(/[^A-Za-z0-9_-]/g, "").replace(/^UC/, "");
+    return `<h2>Watch</h2><div class="sub">Music TV and your videos</div>
+      ${yt ? `<div id="ytSlot" data-src="https://www.youtube-nocookie.com/embed/videoseries?list=${list}&amp;rel=0"></div>
+        <div class="row"><b class="grow">${esc(yt.name)}</b><button class="link" data-act="ytopen">Open on YouTube ↗</button><button class="link" data-act="ytclose">Close</button></div>` : ""}
+      <div style="${S.watch.video ? "" : "display:none"}"><div id="watchSlot"></div><div class="mut">${esc(S.watch.video?.name || "")}</div>
+        ${S.watch.note ? `<div class="card ${S.watch.bad ? "warn" : ""}" style="font-size:13px">${esc(S.watch.note)}</div>` : ""}</div>
+      <div class="card"><b>Play a video from this computer</b><div class="row" style="margin-top:8px"><button data-act="vidopen">Open a video</button></div></div>
+      ${S.videos.length ? `<h3>Videos from your folders (${S.videos.length})</h3><div class="list">${S.videos.map((v, i) => `<div class="item" data-act="vidplay" data-i="${i}"><div class="grow"><div class="t">${esc(v.name)}</div><div class="d">${esc(v.folder)}</div></div><span class="badge">PLAY</span></div>`).join("")}</div>` : ""}
+      <h3>Music TV</h3><div class="list">${tv.map((s, i) => `<div class="item ${S.watch.yt === s.ytChannel ? "on" : ""}" data-act="yt" data-i="${i}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="d">${esc(s.tags)}</div></div><span class="badge">PLAY</span></div>`).join("")}</div>
+      <h3>More to watch</h3><div class="list">${more.map((s, i) => `<div class="item" data-act="wopen" data-i="${i}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="d">${esc([s.city, s.tags].filter(Boolean).join(" · "))}</div></div><span class="mut">Open ↗</span></div>`).join("")}</div>`;
+  }
+};
+
+/*__BOOKS__*/
+
+// ---------------- events ----------------
+$("#nav").addEventListener("click", e => {
+  const t = e.target.closest("button[data-tab]"); if (!t || t.dataset.tab === S.tab) return;
+  // Leaving a video screen stops its player (it isn't kept in the background).
+  if (S.tab === "tv") { tvStop(); const v = $("#tvVideo"); v && v.pause(); S.tv.playing = null; }
+  if (S.tab === "watch") { const v = $("#watchVideo"); v && v.pause(); S.watch.video = null; S.watch.yt = null; }
+  S.tab = t.dataset.tab; store.set("av.tab", S.tab); render();
+});
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const a = el.dataset.act, i = +el.dataset.i, k = el.dataset.k, n = +el.dataset.n;
+  const libIt = () => S.libItems[i], radIt = () => stationItem(S.radioItems[i]);
+  switch (a) {
+    case "addfolder": addFolder(); break;
+    case "rescan": rescan(false); break;
+    case "reconnect": rescan(true); break;
+    case "libview": Object.assign(S.lib, { view: k, group: null }); render(); break;
+    case "group": S.lib.group = el.dataset.g === "" ? null : el.dataset.g; render(); break;
+    case "libplay": playQueue(S.libItems, i); break;
+    case "fav": toggleFav(S.tab === "radio" ? radIt() : libIt()); break;
+    case "add": addToPlaylist(S.tab === "radio" ? radIt() : libIt()); break;
+    case "pladd": { const p = S.playlists.find(p => p.id === +el.dataset.p); if (p && !inList(p.id, S.pending.key)) { p.items.push(toEntry(S.pending)); savePlaylists(); } modal(""); render(); break; }
+    case "plnew": { const nm = $("#newPl").value.trim().slice(0, 40); if (!nm) break; S.playlists.push({ id: Date.now(), name: nm, items: [toEntry(S.pending)] }); savePlaylists(); modal(""); render(); break; }
+    case "plcreate": { const nm = $("#plName").value.trim().slice(0, 40); if (nm) { S.playlists.push({ id: Date.now(), name: nm, items: [] }); savePlaylists(); render(); } break; }
+    case "pldel": S.playlists = S.playlists.filter(p => String(p.id) !== String(S.lib.group) || p.id === 1); savePlaylists(); S.lib.group = null; render(); break;
+    case "close": modal(""); break;
+    case "rcat": S.radio.cat = k; render(); break;
+    case "rplay": { const pl = S.radioItems.filter(s => s.type === "audio"); playQueue(pl.map(stationItem), pl.indexOf(S.radioItems[i])); break; }
+    case "ropen": openExternal(S.radioItems[i].url); break;
+    case "shuffle": { const pl = radioView().filter(s => s.type === "audio"); if (pl.length) playQueue(pl.map(stationItem), Math.floor(Math.random() * pl.length)); break; }
+    case "tvsel": tvSelect(k); break;
+    case "tvreload": if (S.tv.sel === "tx") S.tv.txCache = null; tvSelect(S.tv.sel); break;
+    case "tvfree": S.tv.freeOn = k === "1"; store.set("av.tv.free", S.tv.freeOn); if (S.tv.freeOn && !S.tv.sel) { tvSelect("tx"); break; } if (!S.tv.freeOn && /^(p|tx)/.test(String(S.tv.sel))) { tvStop(); Object.assign(S.tv, { sel: null, channels: [], err: "", playing: null }); } render(); break;
+    case "tvremove": S.tv.sources = S.tv.sources.filter(s => s.id !== S.tv.sel); Object.assign(S.tv, { sel: null, channels: [], err: "" }); render(); break;
+    case "tvadult": S.tv.showAdult = !S.tv.showAdult; store.set("av.tv.adult", S.tv.showAdult); tvSelect(S.tv.sel); break;
+    case "tvgroup": S.tv.group = k || null; render(); break;
+    case "tvfav": tvToggleFav(S.tvItems[i]); break;
+    case "homein": { const b = el; b.disabled = true; $("#homeErr").textContent = "Signing in…";
+      homeSignIn($("#homeUrl").value, $("#homeUser").value, $("#homePw").value, $("#homeRem").checked).then(err => {
+        if (err) { b.disabled = false; $("#homeErr").textContent = err; } else { S.tv.loading = true; render(); homeLoad().then(render); } }); break; }
+    case "homeout": homeSignOut().then(render); break;
+    case "homereload": S.tv.loading = true; S.tv.err = ""; render(); homeLoad().then(render); break;
+    case "tvplay": tvPlay(S.tvItems[i]); break;
+    case "tvrecent": tvPlay(S.tv.recent[n]); break;
+    case "tvlists": S.tv.lists = k === "1"; render(); break;
+    case "tvfull": { const v = $("#tvVideo"); v?.requestFullscreen?.()?.catch?.(() => {}); break; }
+    case "tvprev": tvStep(-1); break; case "tvnext": tvStep(1); break;
+    case "tvstop": tvStop(); { const v = $("#tvVideo"); v && (v.pause(), v.removeAttribute("src"), v.load()); } S.tv.playing = null; render(); break;
+    case "tvadd": modal(`<h3>Add a playlist</h3>
+      <div class="mut" style="font-size:12px">Paste an M3U link, paste M3U text / a list of links, or open an .m3u file. Provider links often block browsers; the Android app has no such limit.</div>
+      <input type="text" id="tvName" placeholder="Name (e.g. Gamma)" maxlength="30" style="margin-top:8px">
+      <input type="password" id="tvUrl" placeholder="M3U link" style="margin-top:6px" autocomplete="off">
+      <div class="mut" style="font-size:12px;margin-top:6px">Kept for this tab only and never saved in the browser, so your login doesn't stay on this computer. For a saved, encrypted list use the Android app.</div>
+      <div class="row" style="margin-top:8px"><button class="pri" data-act="tvsave">Save link</button><button data-act="tvfile">Open .m3u / .txt file</button></div>
+      <textarea id="tvPaste" placeholder="…or paste M3U text or links here (one per line)" style="margin-top:10px"></textarea>
+      <div class="row" style="margin-top:6px"><button data-act="tvpaste">Import pasted list</button><span class="grow"></span><button data-act="close">Close</button></div><div class="warn" id="tvAddErr"></div>`); break;
+    case "tvsave": { const err = tvAddLink($("#tvName").value.trim(), $("#tvUrl").value.trim()); if (err) $("#tvAddErr").textContent = err; else modal(""); break; }
+    case "tvpaste": { const t = $("#tvPaste").value; const nm = $("#tvName").value.trim(); if (!t.trim()) break;
+      if (/#EXTINF/i.test(t)) tvAddText(nm, t);
+      else { const links = t.split(/\r?\n/).map(l => l.trim()).filter(l => /https?:\/\//i.test(l) && !l.startsWith("#"));
+        const lists = [], chans = [];
+        links.forEach(l => { const at = Math.max(l.toLowerCase().lastIndexOf("http://"), l.toLowerCase().lastIndexOf("https://")); const url = l.slice(at).split(" ")[0]; const label = l.slice(0, at).replace(/[\s,|;:\-]+$/, "").trim();
+          (/\.m3u(\?|$)|get\.php|type=m3u|output=m3u/i.test(url) ? lists : chans).push([label, url]); });
+        lists.forEach(([label, url], j) => S.tv.sources.push({ id: "u" + Date.now() + j, name: (label || nm || "Playlist " + (j + 1)).slice(0, 30), url }));
+        if (chans.length) tvAddText(nm || "Pasted channels", "#EXTM3U\n" + chans.map(([l, u], j) => `#EXTINF:-1,${l || "Channel " + (j + 1)}\n${u}`).join("\n"));
+        else if (lists.length) tvSelect(S.tv.sources[S.tv.sources.length - 1].id);
+        if (!lists.length && !chans.length) { $("#tvAddErr").textContent = "No links found"; break; } }
+      modal(""); break; }
+    case "tvfile": $("#m3uInput").click(); break;
+    case "yt": pauseOthers("watch"); S.watch.yt = stations.filter(s => s.type === "tv" && s.ytChannel)[i].ytChannel; render(); break;
+    case "ytopen": openExternal(stations.find(s => s.ytChannel === S.watch.yt)?.url); break;
+    case "ytclose": S.watch.yt = null; render(); break;
+    case "wopen": openExternal(stations.filter(s => WATCH_CATS.has(s.cat) && s.type !== "tv")[i].url); break;
+    case "vidopen": $("#vidInput").click(); break;
+    case "vidplay": playVideo(S.videos[i].file); break;
+  }
+});
+document.addEventListener("input", e => {
+  const t = e.target, id = t.id;
+  if (id === "libQ") { S.lib.q = t.value; refocus(id); }
+  else if (id === "radioQ") { S.radio.q = t.value; refocus(id); }
+  else if (id === "tvQ") { S.tv.q = t.value; refocus(id); }
+});
+function refocus(id){ render(); const el = $("#" + id); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+let vidUrl = null;
+// ---- video files: the browser plays MKV only when its codecs are ones the browser can decode
+const MKV_ID = { EBML: 0x1A45DFA3, SEGMENT: 0x18538067, TRACKS: 0x1654AE6B, ENTRY: 0xAE, TYPE: 0x83, CODEC: 0x86, CLUSTER: 0x1F43B675 };
+function ebmlVint(b, p, keepMarker){
+  const first = b[p]; if (first === undefined) return null; let len = 1, mask = 0x80;
+  while (len <= 8 && !(first & mask)) { len++; mask >>= 1; } if (len > 8) return null;
+  let v = keepMarker ? first : first & (mask - 1); let unknown = (first & (mask - 1)) === mask - 1;
+  for (let i = 1; i < len; i++) { const x = b[p + i]; if (x === undefined) return null; v = v * 256 + x; if (x !== 255) unknown = false; }
+  return { v, len, unknown };
+}
+/** Reads the track list (codec IDs) from the start of an MKV/WebM file. */
+async function mkvTracks(file){
+  const b = new Uint8Array(await file.slice(0, Math.min(file.size, 4 << 20)).arrayBuffer()), tracks = [];
+  function walk(p, end, depth){
+    while (p < end && p < b.length) {
+      const id = ebmlVint(b, p, true); if (!id) return; const sz = ebmlVint(b, p + id.len, false); if (!sz) return;
+      const body = p + id.len + sz.len, stop = sz.unknown ? end : Math.min(end, body + sz.v);
+      if (id.v === MKV_ID.CLUSTER) return;
+      if (id.v === MKV_ID.SEGMENT || id.v === MKV_ID.TRACKS) walk(body, stop, depth + 1);
+      else if (id.v === MKV_ID.ENTRY) {
+        const t = {}; let q = body;
+        while (q < stop) { const i2 = ebmlVint(b, q, true), s2 = i2 && ebmlVint(b, q + i2.len, false); if (!i2 || !s2) break; const d = q + i2.len + s2.len;
+          if (i2.v === MKV_ID.TYPE) t.type = b[d]; else if (i2.v === MKV_ID.CODEC) t.codec = new TextDecoder().decode(b.subarray(d, d + s2.v)).replace(/\0+$/, "");
+          q = d + s2.v; }
+        tracks.push(t);
+      }
+      if (sz.unknown) return; p = stop;
+    }
+  }
+  if (ebmlVint(b, 0, true)?.v !== MKV_ID.EBML) return null;
+  walk(0, b.length, 0); return tracks;
+}
+const MKV_NAMES = { "V_MPEG4/ISO/AVC": "H.264", "V_MPEGH/ISO/HEVC": "HEVC (H.265)", "V_VP9": "VP9", "V_VP8": "VP8", "V_AV1": "AV1", "V_MPEG2": "MPEG-2", "V_MS/VFW/FOURCC": "older AVI-style video",
+  "A_AAC": "AAC", "A_OPUS": "Opus", "A_VORBIS": "Vorbis", "A_FLAC": "FLAC", "A_MPEG/L3": "MP3", "A_AC3": "Dolby Digital (AC-3)", "A_EAC3": "Dolby Digital Plus (E-AC-3)", "A_DTS": "DTS", "A_TRUEHD": "Dolby TrueHD", "A_PCM/INT/LIT": "PCM" };
+function codecOk(c){
+  const mse = t => window.MediaSource && MediaSource.isTypeSupported(t);
+  if (/^A_AAC/.test(c)) return true;
+  return ({ "V_MPEG4/ISO/AVC": true, "V_VP9": true, "V_VP8": true, "V_AV1": mse('video/mp4; codecs="av01.0.05M.08"'), "V_MPEGH/ISO/HEVC": mse('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+    "A_OPUS": true, "A_VORBIS": true, "A_FLAC": true, "A_MPEG/L3": true, "A_PCM/INT/LIT": true,
+    "A_AC3": mse('audio/mp4; codecs="ac-3"'), "A_EAC3": mse('audio/mp4; codecs="ec-3"') })[c] ?? false;
+}
+async function videoCheck(file){
+  if (!/\.(mkv|webm)$/i.test(file.name)) return null;
+  let tr; try { tr = await mkvTracks(file); } catch { tr = null; }
+  if (!tr || !tr.length) return null;
+  const v = tr.filter(t => t.type === 1), a = tr.filter(t => t.type === 2), name = c => MKV_NAMES[c] || c || "unknown";
+  const badV = v.filter(t => !codecOk(t.codec)), badA = a.filter(t => !codecOk(t.codec)), goodA = a.filter(t => codecOk(t.codec));
+  const what = `Video: ${v.map(t => name(t.codec)).join(", ") || "none"} · Audio: ${a.map(t => name(t.codec)).join(", ") || "none"}`;
+  const fix = "Play it in the AudioVerse Android app, through Emby (it converts on the Mac Mini), or in VLC; or convert the file to MP4 with H.264 video and AAC audio.";
+  if (badV.length && !v.some(t => codecOk(t.codec))) return { bad: true, note: `${what}. This browser can't decode ${name(badV[0].codec)} video. ${fix}` };
+  if (a.length && !goodA.length) return { bad: true, note: `${what}. This browser can't decode ${name(badA[0].codec)} audio, so it will play without sound (or not at all). ${fix}` };
+  if (badA.length) return { bad: false, note: `${what}. The first audio track may be silent here; the browser can only play the ${name(goodA[0].codec)} track.` };
+  return { bad: false, note: what };
+}
+async function playVideo(file){
+  pauseOthers("watch"); S.watch.video = { name: file.name }; S.watch.note = ""; S.watch.bad = false; render();
+  const v = $("#watchVideo"); if (vidUrl) URL.revokeObjectURL(vidUrl);
+  const isMkv = /\.mkv$/i.test(file.name);
+  // A Matroska file often comes with an empty MIME type; label it so Chrome picks its Matroska demuxer.
+  const blob = isMkv && !file.type ? new Blob([file], { type: "video/x-matroska" }) : file;
+  v.onerror = () => { S.watch.bad = true; S.watch.note = S.watch.note || (isMkv
+    ? "This browser couldn't play this MKV. Safari can't play MKV at all; Chrome and Edge can when the codecs are H.264/VP9 with AAC/Opus audio. Play it in the AudioVerse Android app, through Emby, or in VLC."
+    : "This browser couldn't play this video file (its format or codec isn't supported)."); render(); };
+  v.src = vidUrl = URL.createObjectURL(blob); v.play().catch(() => {});
+  const chk = await videoCheck(file);
+  if (chk && S.watch.video?.name === file.name) { S.watch.note = chk.note; S.watch.bad = chk.bad; render(); }
+}
+
+// hidden pickers
+document.body.insertAdjacentHTML("beforeend", `<input type="file" id="dirInput" webkitdirectory multiple hidden>
+  <input type="file" id="m3uInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/x-mpegurl,text/plain" hidden>
+  <input type="file" id="vidInput" accept="video/*,.mkv,.webm,.mov,.m4v,.ts,.m2ts,.avi" hidden>
+  <input type="file" id="bookDirInput" webkitdirectory multiple hidden><input type="file" id="bookFileInput" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple hidden>`);
+$("#bookDirInput").onchange = e => booksPicked(e.target.files);
+$("#bookFileInput").onchange = e => { booksPicked(e.target.files); if (e.target.files.length === 1) { const f = e.target.files[0]; openBook(BK.list.find(b => b.path === f.name && b.size === f.size)); } e.target.value = ""; };
+$("#dirInput").onchange = e => filesPicked(e.target.files);
+$("#vidInput").onchange = e => e.target.files[0] && playVideo(e.target.files[0]);
+$("#m3uInput").onchange = async e => { const f = e.target.files[0]; if (!f) return; const t = await f.text(); modal("");
+  if (/#EXTINF/i.test(t)) tvAddText(f.name.replace(/\.(m3u8?|txt)$/i, ""), t);
+  else { tvAddText(f.name.replace(/\.(m3u8?|txt)$/i, ""), "#EXTM3U\n" + t.split(/\r?\n/).filter(l => /^https?:\/\//i.test(l.trim())).map((u, j) => `#EXTINF:-1,Channel ${j + 1}\n${u.trim()}`).join("\n")); }
+  e.target.value = ""; };
+
+if (!VIEWS[S.tab]) S.tab = "library";
+render();
+rescan(false);
+bookRescan(false);
+</script>
+</body>
+</html>
