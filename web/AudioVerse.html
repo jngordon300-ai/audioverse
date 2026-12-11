@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!--
   AudioVerse · Transmission — browser edition (Mac Mini / laptop).
-  One file, no server, no accounts, no trackers. Scripts are all inline (no CDN).
+  One file, optional loopback FFmpeg companion, no accounts, no trackers. Scripts are all inline (no CDN).
   Network use: stations, playlists, YouTube embeds, and explicitly requested Radio Browser directory searches.
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src * blob: data:; connect-src * blob: data:; worker-src blob:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>AudioVerse · Transmission</title>
+<meta name="av-local-token" content=""><title>AudioVerse · Transmission</title>
 <style>
 :root{--g:#0E0F12;--s:#181A1F;--s2:#22252C;--l:#2A2D35;--t:#F2F2F0;--m:#A3A7B0;--a:#F5A524;--oa:#1A1205;--w:#FFB4A8}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--g);color:var(--t);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
@@ -114,6 +114,10 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
 .rp-clips{display:flex;flex-direction:column;gap:6px}.rp-clip{border-top:1px solid var(--l);padding:7px 0}
 #rpFooter[hidden]{display:none}#rpPreview audio{width:100%}
 @media(max-width:480px){.rp-grid{grid-template-columns:1fr}.rp-fields{grid-template-columns:1fr}main{padding:12px}}
+/* Watch Pro */
+.wp-drop{border-style:dashed}.wp-tools{margin-top:8px}.wp-tools label,.wp-edit label{color:var(--m);font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wp-tools select,.wp-edit select,.wp-tools input[type=number],.wp-edit input[type=number]{background:var(--s2);color:var(--t);border:1px solid var(--l);border-radius:7px;padding:6px;max-width:155px}
+.wp-tools input[type=number],.wp-edit input[type=number]{width:106px}.wp-edit{display:flex;flex-direction:column;gap:12px}.wp-edit h3{margin:0}.wp-player video{max-height:65vh;background:#000}.wp-player{margin:10px 0}.wp-drop[hidden],#wpOutput[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -126,7 +130,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
-    <div class="foot">Browser edition · v0.20.2 Radio Plus<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.20.3 Watch Pro<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -272,7 +276,7 @@ async function buildTransmission(){
 const RADIO_CATS = [["featured","Featured"],["all","All radio"],["philly","Philly"],["hiphop","Hip-Hop"],["rnb","R&B"],["gospel","Gospel"],["jazz","Jazz"],["talk","Talk"],["hbcu","HBCU"],["college","College"],["internet","Internet"],["diaspora-afrobeats","Afrobeats"],["diaspora-amapiano","Amapiano"],["diaspora-reggae","Reggae"],["diaspora-uk","UK"],["morning","Morning shows"],["pods","Podcasts"],["siriusxm","SiriusXM"]];
 const WATCH_CATS = new Set(["musictv","wrestling","comedy"]);
 const AUDIO_EXT = new Set("mp3 flac opus ogg oga m4a aac wav aif aiff alac wma".split(" "));
-const VIDEO_EXT = new Set("mp4 m4v mkv webm mov ts m2ts avi".split(" "));
+const VIDEO_EXT = new Set("mp4 m4v mkv webm mov ts m2ts avi mpg mpeg flv wmv 3gp 3g2 vob ogv".split(" "));
 const ADULT = /(^|[^a-z])(xxx|adult|porn|18\+)([^a-z]|$)/i;
 
 // ---------------- helpers ----------------
@@ -450,7 +454,7 @@ if ("mediaSession" in navigator) {
 function pauseOthers(who){
   if (who !== "main") audio.pause();
   if (who !== "tv") { const v = $("#tvVideo"); v && v.pause(); }
-  if (who !== "watch") { const v = $("#watchVideo"); v && v.pause(); if (S.watch.yt) { S.watch.yt = null; } }
+  if (who !== "watch") { wpCancelClip(); const v = $("#watchVideo"); v && v.pause(); if (S.watch.yt) { S.watch.yt = null; } }
   if (who !== "dj") DJ.pauseAll();
 }
 document.addEventListener("keydown", e => {
@@ -460,7 +464,7 @@ document.addEventListener("keydown", e => {
     if (["ArrowDown", "PageDown", "ChannelDown"].includes(e.key)) { e.preventDefault(); tvStep(-1); return; }
     if (e.key === "f" || e.key === "F") { const v = $("#tvVideo"); if (v) (document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen?.())?.catch?.(() => {}); return; }
   }
-  if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); $("#bPlay").click(); }
+  if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); const v=S.tab==="watch"&&S.watch.video?$("#watchVideo"):null; if(v){v.paused?v.play().catch(()=>{}):v.pause();}else $("#bPlay").click(); }
 });
 
 // ---------------- playlists ----------------
@@ -596,7 +600,7 @@ const HOME_ID = "home";
 const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", product: "", remember: false }, store.get("av.home", {}));
 H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
 H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
-const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.20.2"` + (H.token ? `, Token="${H.token}"` : "");
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.20.3"` + (H.token ? `, Token="${H.token}"` : "");
 const homeBase = () => H.url.replace(/\/+$/, "");
 function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, product: H.product, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
 function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
@@ -1367,20 +1371,7 @@ const VIEWS = {
         <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.group)}</div></div><button class="icon" data-act="tvfav" data-i="${i}" title="${isFav(c) ? "Remove from favorites" : "Add to favorites"}" style="${isFav(c) ? "color:#f5a623" : ""}">${isFav(c) ? "★" : "☆"}</button><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>` : ""}`;
   },
   dj(){ return `<div id="djSlot"></div>`; },
-  watch(){
-    const tv = stations.filter(s => s.type === "tv" && s.ytChannel), more = stations.filter(s => WATCH_CATS.has(s.cat) && s.type !== "tv");
-    const yt = tv.find(s => s.ytChannel === S.watch.yt);
-    const list = "UU" + (S.watch.yt || "").replace(/[^A-Za-z0-9_-]/g, "").replace(/^UC/, "");
-    return `<h2>Watch</h2><div class="sub">Music TV and your videos</div>
-      ${yt ? `<div id="ytSlot" data-src="https://www.youtube-nocookie.com/embed/videoseries?list=${list}&amp;rel=0"></div>
-        <div class="row"><b class="grow">${esc(yt.name)}</b><button class="link" data-act="ytopen">Open on YouTube ↗</button><button class="link" data-act="ytclose">Close</button></div>` : ""}
-      <div style="${S.watch.video ? "" : "display:none"}"><div id="watchSlot"></div><div class="mut">${esc(S.watch.video?.name || "")}</div>
-        ${S.watch.note ? `<div class="card ${S.watch.bad ? "warn" : ""}" style="font-size:13px">${esc(S.watch.note)}</div>` : ""}</div>
-      <div class="card"><b>Play a video from this computer</b><div class="row" style="margin-top:8px"><button data-act="vidopen">Open a video</button></div></div>
-      ${S.videos.length ? `<h3>Videos from your folders (${S.videos.length})</h3><div class="list">${S.videos.map((v, i) => `<div class="item" data-act="vidplay" data-i="${i}"><div class="grow"><div class="t">${esc(v.name)}</div><div class="d">${esc(v.folder)}</div></div><span class="badge">PLAY</span></div>`).join("")}</div>` : ""}
-      <h3>Music TV</h3><div class="list">${tv.map((s, i) => `<div class="item ${S.watch.yt === s.ytChannel ? "on" : ""}" data-act="yt" data-i="${i}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="d">${esc(s.tags)}</div></div><span class="badge">PLAY</span></div>`).join("")}</div>
-      <h3>More to watch</h3><div class="list">${more.map((s, i) => `<div class="item" data-act="wopen" data-i="${i}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="d">${esc([s.city, s.tags].filter(Boolean).join(" · "))}</div></div><span class="mut">Open ↗</span></div>`).join("")}</div>`;
-  }
+  watch(){ return wpView(); }
 };
 
 // ---------------- Bookshelf (browser edition) ----------------
@@ -1806,7 +1797,7 @@ $("#nav").addEventListener("click", e => {
   const t = e.target.closest("button[data-tab]"); if (!t || t.dataset.tab === S.tab) return;
   // Leaving a video screen stops its player (it isn't kept in the background).
   if (S.tab === "tv") { tvStop(); const v = $("#tvVideo"); v && v.pause(); S.tv.playing = null; }
-  if (S.tab === "watch") { const v = $("#watchVideo"); v && v.pause(); S.watch.video = null; S.watch.yt = null; }
+  if (S.tab === "watch") { wpClose(); S.watch.yt = null; }
   S.tab = t.dataset.tab; store.set("av.tab", S.tab); render();
 });
 document.addEventListener("click", e => {
@@ -1870,7 +1861,7 @@ document.addEventListener("click", e => {
         if (!lists.length && !chans.length) { $("#tvAddErr").textContent = "No links found"; break; } }
       modal(""); break; }
     case "tvfile": $("#m3uInput").click(); break;
-    case "yt": pauseOthers("watch"); S.watch.yt = stations.filter(s => s.type === "tv" && s.ytChannel)[i].ytChannel; render(); break;
+    case "yt": wpClose(); WP.mode="music"; pauseOthers("watch"); S.watch.yt = stations.filter(s => s.type === "tv" && s.ytChannel)[i].ytChannel; render(); break;
     case "ytopen": openExternal(stations.find(s => s.ytChannel === S.watch.yt)?.url); break;
     case "ytclose": S.watch.yt = null; render(); break;
     case "wopen": openExternal(stations.filter(s => WATCH_CATS.has(s.cat) && s.type !== "tv")[i].url); break;
@@ -1939,29 +1930,17 @@ async function videoCheck(file){
   if (badA.length) return { bad: false, note: `${what}. The first audio track may be silent here; the browser can only play the ${name(goodA[0].codec)} track.` };
   return { bad: false, note: what };
 }
-async function playVideo(file){
-  pauseOthers("watch"); S.watch.video = { name: file.name }; S.watch.note = ""; S.watch.bad = false; render();
-  const v = $("#watchVideo"); if (vidUrl) URL.revokeObjectURL(vidUrl);
-  const isMkv = /\.mkv$/i.test(file.name);
-  // A Matroska file often comes with an empty MIME type; label it so Chrome picks its Matroska demuxer.
-  const blob = isMkv && !file.type ? new Blob([file], { type: "video/x-matroska" }) : file;
-  v.onerror = () => { S.watch.bad = true; S.watch.note = S.watch.note || (isMkv
-    ? "This browser couldn't play this MKV. Safari can't play MKV at all; Chrome and Edge can when the codecs are H.264/VP9 with AAC/Opus audio. Play it in the AudioVerse Android app, through Jellyfin, or in VLC."
-    : "This browser couldn't play this video file (its format or codec isn't supported)."); render(); };
-  v.src = vidUrl = URL.createObjectURL(blob); v.play().catch(() => {});
-  const chk = await videoCheck(file);
-  if (chk && S.watch.video?.name === file.name) { S.watch.note = chk.note; S.watch.bad = chk.bad; render(); }
-}
+async function playVideo(file){return wpOpenFile(file);}
 
 // hidden pickers
 document.body.insertAdjacentHTML("beforeend", `<input type="file" id="dirInput" webkitdirectory multiple hidden>
   <input type="file" id="m3uInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/x-mpegurl,text/plain" hidden>
-  <input type="file" id="vidInput" accept="video/*,.mkv,.webm,.mov,.m4v,.ts,.m2ts,.avi" hidden>
+  <input type="file" id="vidInput" accept="video/*,.mkv,.webm,.mov,.m4v,.ts,.m2ts,.avi,.mpg,.mpeg,.flv,.wmv,.3gp,.3g2,.vob,.ogv" hidden>
   <input type="file" id="bookDirInput" webkitdirectory multiple hidden><input type="file" id="bookFileInput" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple hidden>`);
 $("#bookDirInput").onchange = e => booksPicked(e.target.files);
 $("#bookFileInput").onchange = e => { booksPicked(e.target.files); if (e.target.files.length === 1) { const f = e.target.files[0]; openBook(BK.list.find(b => b.path === f.name && b.size === f.size)); } e.target.value = ""; };
 $("#dirInput").onchange = e => filesPicked(e.target.files);
-$("#vidInput").onchange = e => e.target.files[0] && playVideo(e.target.files[0]);
+$("#vidInput").onchange = e => {const f=e.target.files[0];if(f)playVideo(f);e.target.value="";};
 $("#m3uInput").onchange = async e => { const f = e.target.files[0]; if (!f) return; const t = await f.text(); modal("");
   if (/#EXTINF/i.test(t)) tvAddText(f.name.replace(/\.(m3u8?|txt)$/i, ""), t);
   else { tvAddText(f.name.replace(/\.(m3u8?|txt)$/i, ""), "#EXTM3U\n" + t.split(/\r?\n/).filter(l => /^https?:\/\//i.test(l.trim())).map((u, j) => `#EXTINF:-1,Channel ${j + 1}\n${u.trim()}`).join("\n")); }
@@ -2233,6 +2212,156 @@ audio.addEventListener("pause",()=>{if(RP.rec?.mode==="tab")rpStop("Playback pau
 audio.addEventListener("playing",rpRefresh);
 window.addEventListener("beforeunload",e=>{if(RP.rec){e.preventDefault();e.returnValue="";}});
 setInterval(rpTick,1000);
+
+// Watch Pro: independent playback, subtitles and local video tools.
+const WP={file:null,source:null,hls:null,serial:0,sub:[],offset:0,track:null,rate:1,fit:"contain",loop:false,
+  start:0,end:0,duration:0,format:"mp4",resolution:"source",rotate:"0",mute:false,mode:"player",note:"",job:null,jobStatus:"",exporting:null,
+  token:document.querySelector('meta[name="av-local-token"]')?.content||"",recent:store.get("av.watch.positions",{})};
+const wpV=()=>$("#watchVideo");
+const wpMsg=s=>{WP.note=s;const el=$("#wpNote");if(el)el.textContent=s;};
+const wpTime=t=>{if(!Number.isFinite(t))return "LIVE";const sec=Math.max(0,Math.floor(t));return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,"0")).join(":");};
+const wpKey=f=>f.name+"|"+f.size+"|"+f.lastModified;
+function wpSavePosition(){const v=wpV();if(WP.file&&v&&Number.isFinite(v.duration)&&v.currentTime>0&&!WP.exporting){WP.recent[wpKey(WP.file)]=Math.floor(v.currentTime);const entries=Object.entries(WP.recent).slice(-100);WP.recent=Object.fromEntries(entries);store.set("av.watch.positions",WP.recent);}}
+function wpClose(){
+  wpSavePosition();wpCancelClip();WP.serial++;const v=wpV();if(v){v.pause();v.removeAttribute("src");v.load();}
+  if(WP.hls){WP.hls.destroy();WP.hls=null;}if(vidUrl){URL.revokeObjectURL(vidUrl);vidUrl=null;}WP.file=null;WP.source=null;WP.track=null;WP.sub=[];WP.offset=0;WP.duration=WP.start=WP.end=0;S.watch.video=null;S.watch.note="";S.watch.bad=false;
+}
+function wpBind(v,serial){
+  v.controls=true;v.playbackRate=WP.rate;v.style.objectFit=WP.fit;v.loop=WP.loop;v.volume=Number(store.get("av.watch.volume",.9));
+  v.onloadedmetadata=()=>{if(serial!==WP.serial)return;WP.duration=Number.isFinite(v.duration)?v.duration:0;WP.start=0;WP.end=WP.duration;const saved=WP.file?WP.recent[wpKey(WP.file)]:0;if(saved>0&&saved<v.duration-5)v.currentTime=saved;wpUpdate();};
+  v.ontimeupdate=()=>{if(serial!==WP.serial)return;wpUpdate();if(Math.abs(v.currentTime-(WP.lastSaved||0))>=10){WP.lastSaved=v.currentTime;wpSavePosition();}};
+  v.onpause=()=>{if(serial===WP.serial)wpSavePosition();};v.onvolumechange=()=>store.set("av.watch.volume",v.volume);
+  v.onplay=()=>pauseOthers("watch");v.onended=()=>{wpSavePosition();wpUpdate();};
+  v.onerror=()=>{if(serial!==WP.serial)return;S.watch.bad=true;wpMsg("This browser could not decode the source. Use the local FFmpeg engine to convert a local video to MP4.");};
+  v.onloadeddata=()=>{if(serial!==WP.serial)return;wpUpdate();};
+}
+async function wpOpenFile(file){
+  if(!file)return;wpClose();pauseOthers("watch");S.watch.yt=null;
+  WP.file=file;WP.source="file";WP.mode="player";WP.note="";WP.lastSaved=0;S.watch.video={name:file.name};const serial=WP.serial;
+  render();const v=wpV();wpBind(v,serial);
+  const blob=/\.mkv$/i.test(file.name)&&!file.type?new Blob([file],{type:"video/x-matroska"}):file;
+  v.src=vidUrl=URL.createObjectURL(blob);v.play().catch(()=>wpMsg("Press Play to start, or convert if the codec is unsupported."));
+  const chk=await videoCheck(file);if(chk&&serial===WP.serial){S.watch.note=chk.note;const el=$("#wpCodec");if(el)el.textContent=chk.note;}
+}
+function wpOpenURL(){
+  let u;try{u=new URL($("#wpURL").value.trim());if(!["http:","https:"].includes(u.protocol)||u.username||u.password)throw Error();}catch{wpMsg("Enter a direct public HTTP(S) video or HLS URL without credentials.");return;}
+  wpClose();pauseOthers("watch");S.watch.yt=null;WP.source="url";WP.mode="player";WP.note="";S.watch.video={name:"Network video · "+u.hostname};render();const v=wpV(),serial=WP.serial;wpBind(v,serial);
+  if(/\.m3u8(?:$|[?#])/i.test(u.href)&&!v.canPlayType("application/vnd.apple.mpegurl")&&window.Hls?.isSupported()){
+    const h=WP.hls=new Hls();h.on(Hls.Events.MEDIA_ATTACHED,()=>h.loadSource(u.href));h.on(Hls.Events.MANIFEST_PARSED,()=>{if(WP.hls===h)v.play().catch(()=>{});});
+    h.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal&&WP.hls===h){h.destroy();WP.hls=null;wpMsg("HLS stream unavailable; check URL, CORS and network.");}});h.attachMedia(v);
+  }else{v.src=u.href;v.play().catch(()=>wpMsg("Press Play or check stream compatibility."));}
+}
+function wpSeconds(s){const p=String(s).trim().replace(",",".").split(":");if(p.length<2||p.length>3||p.some(x=>!/^\d+(\.\d+)?$/.test(x)))return NaN;return p.reduce((a,b)=>a*60+Number(b),0);}
+function wpParseSubs(text){
+  const entries=[];for(const block of text.replace(/^\uFEFF/,"").replace(/\r/g,"").split(/\n\s*\n/)){
+    const lines=block.split("\n"),i=lines.findIndex(l=>l.includes("-->"));if(i<0)continue;const [a,b]=lines[i].split("-->"),start=wpSeconds(a),end=wpSeconds((b||"").trim().split(/\s+/)[0]);if(Number.isFinite(start)&&Number.isFinite(end)&&end>start&&lines.slice(i+1).join("").trim())entries.push({start,end,text:lines.slice(i+1).join("\n").slice(0,2000)});
+    if(entries.length>=10000)break;
+  }return entries;
+}
+function wpApplySubs(){
+  const v=wpV();if(!v||!window.VTTCue)return;if(!WP.track)WP.track=v.addTextTrack("subtitles","External subtitle","en");
+  const track=WP.track;track.mode="hidden";for(const c of Array.from(track.cues||[]))track.removeCue(c);
+  for(const c of WP.sub){const start=Math.max(0,c.start+WP.offset),end=c.end+WP.offset;if(end>start){try{track.addCue(new VTTCue(start,end,c.text.replace(/<(?!\/?(?:b|i|u)>)[^>]*>/gi,"").replace(/\{\\[^}]*\}/g,"")));}catch{}}}track.mode=WP.sub.length?"showing":"disabled";
+}
+async function wpSubtitle(file){const serial=WP.serial;if(!file||!wpV())return;if(file.size>5*1024*1024){wpMsg("Subtitle exceeds 5 MB.");return;}const text=await file.text();if(serial!==WP.serial)return;WP.sub=wpParseSubs(text);wpApplySubs();wpMsg(WP.sub.length+" subtitle cues loaded.");}
+function wpBounds(){
+  const a=Number($("#wpStart")?.value??WP.start),b=Number($("#wpEnd")?.value??WP.end);
+  if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||(WP.duration&&b>WP.duration+.05))throw Error("Set a valid start and end (seconds), within the video duration.");
+  return [a,b];
+}
+function wpUpdate(){
+  const v=wpV();if(!v)return;
+  const info=$("#wpInfo");if(info)info.textContent=(v.videoWidth?v.videoWidth+" × "+v.videoHeight+" · ":"")+wpTime(v.currentTime)+" / "+wpTime(v.duration);
+  const start=$("#wpStart"),end=$("#wpEnd");if(start&&document.activeElement!==start)start.value=Number(WP.start.toFixed(3));if(end&&document.activeElement!==end)end.value=Number(WP.end.toFixed(3));
+}
+function wpSnapshot(){
+  const v=wpV();if(!v||!v.videoWidth)return wpMsg("Play or seek to a video frame before taking a snapshot.");
+  try{const c=document.createElement("canvas");c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);c.toBlob(b=>{if(b)wpDownload(b,"AudioVerse-frame-"+Math.floor(v.currentTime)+".png");},"image/png");}catch{wpMsg("Snapshot unavailable for this cross-origin or protected video.");}
+}
+function wpDownload(blob,name){const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);}
+function wpCancelClip(){const r=WP.exporting;if(r){r.cancel=true;r.stop?.();}}
+async function wpClip(){
+  if(WP.exporting||!WP.file)return;const v=wpV();if(!v||!v.captureStream||!window.MediaRecorder)return wpMsg("This browser lacks media capture. Use the local FFmpeg engine.");
+  let a,b;try{[a,b]=wpBounds();if(b-a>300)throw Error("Browser capture is limited to five minutes. Use FFmpeg for longer clips.");}catch(e){return wpMsg(e.message);}
+  if(!v.videoWidth||!WP.duration)return wpMsg("The source must be playable before browser export.");
+  const r={cancel:false,stop:null,serial:WP.serial};WP.exporting=r;wpMsg("Preparing real-time clip…");const old={time:v.currentTime,rate:v.playbackRate,loop:v.loop,controls:v.controls};let stream,rec,timer,deadline,parts=[],bytes=0;
+  try{
+    v.pause();v.loop=false;v.playbackRate=1;v.controls=false;
+    if(Math.abs(v.currentTime-a)>.025){await new Promise((res,rej)=>{const done=()=>{clearTimeout(to);v.removeEventListener("seeked",done);res();};const to=setTimeout(()=>{v.removeEventListener("seeked",done);rej(Error("Seek timed out"));},8000);v.addEventListener("seeked",done,{once:true});v.currentTime=a;});}
+    if(r.cancel)throw Error("Cancelled");
+    stream=v.captureStream();if(!stream.getVideoTracks().length)throw Error("No capturable video track");
+    const types=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/mp4"];
+    const mime=types.find(t=>MediaRecorder.isTypeSupported(t));if(!mime)throw Error("No compatible export encoder");
+    rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});const ended=new Promise((res,rej)=>{rec.onstop=res;rec.onerror=()=>rej(Error("Encoding failed"));});
+    r.stop=()=>{if(rec.state!=="inactive")rec.stop();v.pause();};
+    rec.ondataavailable=e=>{if(e.data.size){bytes+=e.data.size;if(bytes>256*1024*1024){r.cancel=true;r.stop();}else parts.push(e.data);}};
+    rec.start(500);await v.play();
+    timer=setInterval(()=>{if(r.cancel||v.currentTime>=b||v.ended){r.stop();}else if(v.paused){r.cancel=true;r.stop();}else wpMsg("Exporting in real time… "+Math.floor((v.currentTime-a)/(b-a)*100)+"%");},80);
+    deadline=setTimeout(()=>{r.cancel=true;r.stop();},(b-a+30)*1000);await ended;
+    if(!r.cancel&&parts.length){const type=rec.mimeType||mime;wpDownload(new Blob(parts,{type}),"AudioVerse-clip."+ (type.includes("mp4")?"mp4":"webm"));wpMsg("Clip exported. Browser capture is approximate; verify audio and duration.");}
+    else wpMsg("Clip cancelled; no file exported.");
+  }catch(e){wpMsg("Clip export: "+e.message);}
+  finally{clearInterval(timer);clearTimeout(deadline);if(rec&&rec.state!=="inactive")rec.stop();stream?.getTracks().forEach(t=>t.stop());if(r.serial===WP.serial){v.pause();v.playbackRate=old.rate;v.loop=old.loop;v.controls=old.controls;if(v.isConnected&&WP.exporting===r&&!r.cancel)v.currentTime=old.time;}if(WP.exporting===r)WP.exporting=null;}
+}
+async function wpConvert(){
+  if(!WP.token||!WP.file||WP.job)return wpMsg("Start AudioVerse with the local FFmpeg launcher and choose a local file.");
+  let start=0,end=0;
+  try{start=Number($("#wpStart").value);end=Number($("#wpEnd").value);if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<0||(end!==0&&end<=start)||(WP.duration&&end>WP.duration+.05))throw Error("Invalid trim range; use 0 end for full duration of an unsupported file.");}catch(e){return wpMsg(e.message);}
+  const params=new URLSearchParams({name:WP.file.name,start,end,format:WP.format,resolution:WP.resolution,rotate:WP.rotate,mute:WP.mute?"1":"0"});
+  WP.job="upload";WP.jobStatus="Sending file to this computer's local FFmpeg service…";wpJobUI();
+  try{const res=await fetch("/av-api/convert?"+params,{method:"POST",headers:{"X-AudioVerse-Token":WP.token,"Content-Type":"application/octet-stream"},body:WP.file});const data=await res.json();if(!res.ok)throw Error(data.error||"Conversion failed");WP.job=data.id;wpPoll();}
+  catch(e){WP.job=null;WP.jobStatus=e.message;wpJobUI();}
+}
+async function wpPoll(){
+  if(!WP.job||WP.job==="upload")return;
+  try{const res=await fetch("/av-api/status?id="+encodeURIComponent(WP.job),{headers:{"X-AudioVerse-Token":WP.token}});const d=await res.json();if(!res.ok)throw Error(d.error||"Status failed");
+    WP.jobStatus=d.status==="done"?"Finished · "+d.name:d.status==="error"?"Conversion failed: "+d.error:d.status==="cancelled"?"Cancelled":"Converting… "+(d.progress?d.progress+" media seconds":"");
+    if(d.status==="done"){WP.downloadId=WP.job;WP.job=null;}else if(["error","cancelled"].includes(d.status))WP.job=null;else setTimeout(wpPoll,1000);
+  }catch(e){WP.jobStatus=e.message;WP.job=null;}wpJobUI();
+}
+function wpJobUI(){const e=$("#wpJob");if(e)e.textContent=WP.jobStatus;const download=$("#wpOutput");if(download)download.hidden=!WP.downloadId;const cancel=$("#wpCancelJob");if(cancel)cancel.disabled=!WP.job||WP.job==="upload";}
+function wpGetOutput(){if(!WP.downloadId)return;const a=document.createElement("a");a.href="/av-api/download?id="+encodeURIComponent(WP.downloadId)+"&token="+encodeURIComponent(WP.token);a.referrerPolicy="no-referrer";a.download="";a.click();}
+async function wpCancelJob(){if(!WP.job||WP.job==="upload")return;try{await fetch("/av-api/cancel?id="+encodeURIComponent(WP.job),{method:"POST",headers:{"X-AudioVerse-Token":WP.token}});}catch(e){wpMsg(e.message);}}
+function wpView(){
+  const tv=stations.filter(s=>s.type==="tv"&&s.ytChannel),more=stations.filter(s=>WATCH_CATS.has(s.cat)&&s.type!=="tv");const yt=tv.find(s=>s.ytChannel===S.watch.yt),list="UU"+(S.watch.yt||"").replace(/[^A-Za-z0-9_-]/g,"").replace(/^UC/,"");
+  return `<div class="row"><div class="grow"><h2>Watch <span class="rp-plus">PRO</span></h2><div class="sub">Play · edit · convert · Music TV</div></div><button class="pri" data-act="vidopen">Open video</button></div>
+  <div class="chips">${[["player","Video player"],["editor","Edit & convert"],["music","Music TV"]].map(([k,l])=>`<button class="chip ${WP.mode===k?"on":""}" data-act="wpmode" data-k="${k}">${l}</button>`).join("")}</div>
+  <div id="wpDrop" class="card wp-drop" ${WP.mode==="music"?"hidden":""}><b>Open or drop a video here</b><span class="mut"> MP4, MKV, WebM, MOV, AVI and more · codec support varies</span><div class="row" style="margin-top:8px"><input id="wpURL" class="grow" type="text" placeholder="Direct video or HLS URL (public)"><button data-act="wpurl">Play URL</button></div></div>
+  ${yt?`<div id="ytSlot" data-src="https://www.youtube-nocookie.com/embed/videoseries?list=${list}&amp;rel=0"></div><div class="row"><b class="grow">${esc(yt.name)}</b><button data-act="ytopen">Open on YouTube ↗</button><button data-act="ytclose">Close</button></div>`:""}
+  <div class="wp-player" style="${S.watch.video?"":"display:none"}"><div id="watchSlot"></div><div class="row"><b class="grow">${esc(S.watch.video?.name||"")}</b><span class="mut" id="wpInfo"></span><button data-act="wpclose">Close</button></div>
+  <div class="row wp-tools"><button data-act="wpseek" data-k="-10">−10s</button><button data-act="wpseek" data-k="10">+10s</button><label>Speed <select id="wpRate">${[.25,.5,.75,1,1.25,1.5,2,3].map(x=>`<option value="${x}" ${WP.rate===x?"selected":""}>${x}×</option>`).join("")}</select></label><label>Fit <select id="wpFit">${["contain","cover","fill"].map(x=>`<option ${WP.fit===x?"selected":""}>${x}</option>`).join("")}</select></label><label><input type="checkbox" id="wpLoop" ${WP.loop?"checked":""}>Loop</label><button data-act="wpfull">Fullscreen</button><button data-act="wppip">PiP</button><button data-act="wpcast">Remote playback</button><button data-act="wpsnap">Snapshot</button></div>
+  <div class="row wp-tools"><button data-act="wpsub">Load SRT / VTT</button><label>Subtitle delay (sec) <input type="number" id="wpOffset" step=".25" value="${WP.offset}"></label><button data-act="wpoff">Remove subtitles</button><button data-act="wptracks">Audio / subtitle tracks</button></div>
+  <div class="mut" id="wpCodec">${esc(S.watch.note||"")}</div></div>
+  <div id="wpNote" role="status" class="warn">${esc(WP.note)}</div>
+  ${WP.mode==="editor"?`<div class="card wp-edit"><h3>Trim & convert</h3><div class="mut">Non-destructive export. For unsupported files, enter start/end manually; end 0 means to end of file in FFmpeg.</div><div class="row"><label>Start (seconds)<input type="number" id="wpStart" min="0" step=".001" value="${WP.start.toFixed(3)}"></label><button data-act="wpmark" data-k="start">Mark IN</button><label>End (seconds)<input type="number" id="wpEnd" min="0" step=".001" value="${WP.end.toFixed(3)}"></label><button data-act="wpmark" data-k="end">Mark OUT</button><button data-act="wppreview">Preview from IN</button><button data-act="wpreset">Full video</button></div>
+  <div class="row"><button data-act="wpclip" ${!WP.file?"disabled":""}>Export browser clip</button><button data-act="wpclipcancel">Cancel clip</button><span class="mut">Real time · local playable file · max 5 min · browser encoder dependent</span></div>
+  <div class="row"><label>Output<select id="wpFormat">${[["mp4","MP4 · H.264/AAC"],["mkv","MKV · H.264/AAC"],["webm","WebM · VP9/Opus"],["mp3","MP3 audio"],["m4a","M4A audio"],["wav","WAV audio"],["flac","FLAC audio"]].map(([k,l])=>`<option value="${k}" ${WP.format===k?"selected":""}>${l}</option>`).join("")}</select></label><label>Resolution<select id="wpResolution">${["source","1080","720","480"].map(k=>`<option value="${k}" ${WP.resolution===k?"selected":""}>${k==="source"?"Original":k+"p max"}</option>`).join("")}</select></label><label>Rotate<select id="wpRotate">${["0","90","180","270"].map(k=>`<option ${WP.rotate===k?"selected":""}>${k}</option>`).join("")}</select></label><label><input type="checkbox" id="wpMute" ${WP.mute?"checked":""}>Remove audio</label></div>
+  <div class="row"><button class="pri" data-act="wpconvert" ${!WP.token||!WP.file?"disabled":""}>Convert with local FFmpeg</button><button id="wpCancelJob" data-act="wpcanceljob" ${!WP.job||WP.job==="upload"?"disabled":""}>Cancel conversion</button><button id="wpOutput" data-act="wpgetout" ${WP.downloadId?"":"hidden"}>Download output</button></div><div class="mut" id="wpJob">${esc(WP.jobStatus||(WP.token?"Local engine connected.":"Open using the included Mac Mini launcher to enable FFmpeg."))}</div></div>`:""}
+  ${WP.mode!=="music"&&S.videos.length?`<h3>Videos from your folders (${S.videos.length})</h3><div class="list">${S.videos.map((v,i)=>`<div class="item" data-act="vidplay" data-i="${i}"><div class="grow"><div class="t">${esc(v.name)}</div><div class="d">${esc(v.folder)}</div></div><span class="badge">PLAY</span></div>`).join("")}</div>`:""}
+  ${WP.mode==="music"?`<h3>Music TV</h3><div class="list">${tv.map((s,i)=>`<div class="item" data-act="yt" data-i="${i}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="d">${esc(s.tags)}</div></div><span class="badge">PLAY</span></div>`).join("")}</div><h3>More to watch</h3><div class="list">${more.map((s,i)=>`<div class="item" data-act="wopen" data-i="${i}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="d">${esc(s.tags)}</div></div><span class="mut">Open ↗</span></div>`).join("")}</div>`:""}`;
+}
+document.body.insertAdjacentHTML("beforeend",'<input type="file" id="wpSubInput" accept=".srt,.vtt,text/plain,text/vtt" hidden>');
+$("#wpSubInput").onchange=e=>{wpSubtitle(e.target.files[0]);e.target.value="";};
+document.addEventListener("dragover",e=>{if(e.target.closest("#wpDrop"))e.preventDefault();});
+document.addEventListener("drop",e=>{if(e.target.closest("#wpDrop")){e.preventDefault();wpOpenFile(e.dataTransfer.files[0]);}});
+document.addEventListener("input",e=>{const x=e.target;if(x.id==="wpStart"||x.id==="wpEnd")WP[x.id==="wpStart"?"start":"end"]=Number(x.value);});
+document.addEventListener("change",e=>{const x=e.target,v=wpV();switch(x.id){case "wpRate":WP.rate=Number(x.value);if(v)v.playbackRate=WP.rate;break;case "wpFit":WP.fit=x.value;if(v)v.style.objectFit=WP.fit;break;case "wpLoop":WP.loop=x.checked;if(v)v.loop=WP.loop;break;case "wpOffset":WP.offset=Math.max(-600,Math.min(600,Number(x.value)||0));wpApplySubs();break;case "wpFormat":WP.format=x.value;break;case "wpResolution":WP.resolution=x.value;break;case "wpRotate":WP.rotate=x.value;break;case "wpMute":WP.mute=x.checked;break;}});
+document.addEventListener("click",async e=>{const el=e.target.closest("[data-act]");if(!el)return;const action=el.dataset.act;if(!action.startsWith("wp"))return;if(WP.exporting&&!["wpclipcancel","wpclose","wpmode","wpconvert","wpcanceljob","wpgetout"].includes(action)){wpMsg("Clip export in progress. Cancel it before changing playback.");return;}const v=wpV();try{switch(action){
+ case "wpmode":if(el.dataset.k==="music"){wpClose();}else if(S.watch.yt){S.watch.yt=null;}WP.mode=el.dataset.k;render();wpUpdate();break;
+ case "wpurl":wpOpenURL();break;case "wpclose":wpClose();render();break;
+ case "wpseek":if(v&&Number.isFinite(v.duration))v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+Number(el.dataset.k)));break;
+ case "wpfull":if(v){if(document.fullscreenElement)await document.exitFullscreen();else if(v.requestFullscreen)await v.requestFullscreen();else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();}break;
+ case "wppip":if(v&&document.pictureInPictureEnabled&&v.requestPictureInPicture){if(document.pictureInPictureElement)await document.exitPictureInPicture();else await v.requestPictureInPicture();}else wpMsg("Picture-in-picture is unavailable.");break;
+ case "wpcast":if(v?.remote?.prompt)await v.remote.prompt();else if(v?.webkitShowPlaybackTargetPicker)v.webkitShowPlaybackTargetPicker();else wpMsg("No supported Remote Playback or AirPlay picker in this browser.");break;
+ case "wpsnap":wpSnapshot();break;case "wpsub":$("#wpSubInput").click();break;case "wpoff":WP.sub=[];wpApplySubs();break;
+ case "wptracks":{if(!v)break;const at=Array.from(v.audioTracks||[]),tt=Array.from(v.textTracks||[]);modal(`<h3>Available tracks</h3><div class="mut">Track selection depends on browser decoder support.</div>${at.map((t,i)=>`<button data-act="wpat" data-i="${i}">${esc(t.label||t.language||"Audio "+(i+1))}</button>`).join("")||"<div>No exposed audio tracks.</div>"}${tt.map((t,i)=>`<button data-act="wptt" data-i="${i}">${esc(t.label||t.language||"Subtitle "+(i+1))}</button>`).join("")||"<div>No exposed subtitle tracks.</div>"}<button data-act="close">Close</button>`);break;}
+ case "wpat":Array.from(v?.audioTracks||[]).forEach((t,i)=>t.enabled=i===+el.dataset.i);modal("");break;
+ case "wptt":Array.from(v?.textTracks||[]).forEach((t,i)=>t.mode=i===+el.dataset.i?"showing":"disabled");modal("");break;
+ case "wpmark":if(v)WP[el.dataset.k]=v.currentTime;wpUpdate();break;case "wpreset":WP.start=0;WP.end=WP.duration;wpUpdate();break;
+ case "wppreview":if(v){const [a,b]=wpBounds();v.currentTime=a;v.play().catch(()=>{});const stop=()=>{if(!v.isConnected||v.currentTime>=b||v.ended){if(v.isConnected)v.pause();v.removeEventListener("timeupdate",stop);}};v.addEventListener("timeupdate",stop);}break;
+ case "wpclip":wpClip();break;case "wpclipcancel":wpCancelClip();break;case "wpconvert":wpConvert();break;case "wpcanceljob":wpCancelJob();break;case "wpgetout":wpGetOutput();break;
+ }}catch(err){wpMsg(err.message||"Action unavailable.");}});
+window.addEventListener("beforeunload",wpSavePosition);
 
 if (!VIEWS[S.tab]) S.tab = "library";
 render();
