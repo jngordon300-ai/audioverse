@@ -1,0 +1,31 @@
+# AudioVerse · Transmission — browser edition
+
+`AudioVerse.html` is the whole app in one file, for the Mac Mini or a laptop. No install, no server, no account.
+
+**Use it:** download `AudioVerse.html` and double-click it (Chrome or Edge recommended; Safari works except folder memory). Or host it on Cloudflare Pages.
+
+| Tab | Notes |
+|-----|-------|
+| Library | **+ Add music folder** (your Music folder, an external drive). Chrome/Edge remember folders; click **Reconnect folders** on the next visit. Titles and artists come from file and folder names (Artist/Album/01 Title.flac or "Artist - Title"). Playlists and Favorites saved in this browser. |
+| Radio | Same Transmission catalog as the phone app. |
+| TV | **Home TV · Emby (v0.19):** sign in to your Emby or Jellyfin server and watch its Live TV (Tablo antenna through Tablo2Plex, Gamma through the Xtream Tuner plugin). Channels in number order, auto-retry and re-tune up to 3 times on a dropout, the tuner is released on ✕ / channel change / tab close, and the channel list is saved when "Remember" is ticked (token only, never the password). Works from the downloaded file at home (http://192.168.86.193:8096) or from AudioVerse on your own domain (see `home-proxy/`). The six free lists built in, plus your own link / pasted list / .m3u file. HLS and MPEG-TS via bundled hls.js and mpegts.js. Adult groups hidden unless shown. |
+| DJ | **DJ Pro (v0.14)**, same layout as the app: scrolling waveforms with beat grid, BPM found in the browser, SYNC (tempo + beats), vinyl platter (drag to scratch / rewind; VINYL off = scrub / bend; mouse wheel nudges), tempo ±8 % (pitch moves with tempo, like vinyl), 8 hot cues saved per song, IN/OUT and 1-2-4-8 beat loops, GAIN / HIGH / MID / LOW / FILTER / ECHO, channel faders with meters, master limiter, crossfader with curves and timed fades, browser with Load A / B, 8-pad sampler. Live stations play on a deck without waveform, EQ or FX. |
+| Watch | Music TV (YouTube no-cookie), videos from your folders or any video file. |
+
+**Browser limits (the Android app has none of these):**
+- Provider IPTV links (e.g. Gamma) usually don't send CORS headers, so a browser can't load them. Download the .m3u and use **Open file**, but the streams themselves may still be blocked; use the phone or Onn app for those.
+- When hosted on https, plain-http streams are blocked (mixed content). Opening the file locally avoids that.
+- No song titles from radio streams (ICY). The main player has no EQ; the DJ decks do.
+- DJ decks decode the whole song into memory (songs up to 12 min, roughly 50–120 MB each). Hosted on https the decks run on the audio thread; opened as a local file they use a slower fallback.
+
+**Privacy:** scripts are all inside the file (Content-Security-Policy blocks any other script source). Nothing is uploaded. Saved in this browser: playlists, settings, folder permissions, and an IPTV link only if you tick "Remember" (unencrypted — leave it off for links with a login; then it lasts for the session only).
+
+**Rebuild:** (`app.html` + `dj-pro.js` → one file) `node web/build.mjs <hls.light.min.js> <mpegts.js>` (from npm `hls.js@1.5.20`, `mpegts.js@1.7.3`, Apache-2.0) after editing `app.html` or the station list.
+
+**Home TV on your own domain (optional, `home-proxy/`):** a second Worker, `audioverse-home`, serves this same page on `audioverse.jaygordonai.com` and forwards `/emby/*` to the Mac through the existing tunnel. The tunnel's service token is a Worker secret (never in the browser), and `/emby/*` only answers requests with a valid Cloudflare Access login for that hostname (signature, audience, issuer and expiry checked); unconfigured = 503. The original static `audioverse` Worker is unchanged.
+
+**v0.20.2 — Radio Plus** (ported from the Council's v0.20.1 onto v0.19.3, so Home TV paging, Favorites and the Apps menu are kept): worldwide station search via the public Radio Browser directory (name/call sign, region, country, genre, language; mirror fallback; adult and credential-bearing links filtered), My stations (add by stream URL), radio recorder (direct MP3/AAC/Ogg byte capture where the broadcaster allows CORS, or Chrome tab-audio capture; 120 min / 100 MiB caps, session-only until downloaded), wake-to-radio alarm (once/daily, volume, 5-min snooze, fallback tone; tab must stay open) and sleep timer. Home TV wording now leads with Jellyfin and detects Jellyfin vs Emby.
+
+**v0.20.3 — Watch Pro** (Council build on v0.20.2, merged as-is plus one fix): Video player / Edit & convert / Music TV tabs; drag-and-drop or open local files, play direct HTTP(S)/HLS links (no logins in links); speed 0.25–3×, ±10 s, fit/fill/crop, loop, fullscreen, picture-in-picture, Remote Playback/AirPlay picker, PNG snapshot, resume position per file; external SRT/VTT with delay; audio/subtitle track picker where the browser exposes tracks; trim in/out with preview and real-time browser clip export (WebM, ≤5 min). "Convert with local FFmpeg" stays disabled unless the page is opened through the optional Mac Mini companion (not included / not reviewed yet). Fix: SRT styling tags (<i>, <b>, <u>) now render as styling instead of showing as text; other tags and ASS {\…} codes are removed.
+
+**v0.20.4 — File Explorer** (Council build on v0.20.3, merged with the subtitle fix kept): Files tab — pick files/folders or drop them, import the AudioVerse library; category tiles (images, videos, audio, documents, archives, APK, downloads, recent, bookmarks, largest) with counts/sizes, selected-storage analysis, search/sort/grid/list, lazy image + video thumbnails, image viewer (zoom/rotate/next, dimensions), video/audio preview, text preview (128 KiB), ZIP listing (no extraction), Open in Watch Pro / player / Bookshelf, download a copy. Read-only: nothing is deleted or uploaded; the index lasts for the session, bookmarks persist. Optional Mac FFmpeg companion in `companion/` (reviewed + hardened).
