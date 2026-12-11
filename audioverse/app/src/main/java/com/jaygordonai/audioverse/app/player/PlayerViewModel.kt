@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 enum class Screen { LIBRARY, RADIO, NOW_PLAYING, DJ, STUDIO, VIDEO, BOOKS, SOUND, DIAGNOSTICS }
 
 /** Library categories. */
-enum class LibTab(val label: String) { SONGS("Songs"), ARTISTS("Artists"), ALBUMS("Albums"), FOLDERS("Folders"), PLAYLISTS("Playlists") }
+enum class LibTab(val label: String) { SONGS("Songs"), ARTISTS("Artists"), ALBUMS("Albums"), FOLDERS("Folders"), PLAYLISTS("Playlists"), FILES("Files") }
 
 /** A row in the Artists / Albums / Playlists category lists. */
 data class LibGroup(val key: String, val title: String, val count: Int)
@@ -338,6 +338,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 val open = s.group?.toLongOrNull()?.let { id -> s.playlists.firstOrNull { it.id == id } }
                 g to (open?.entries?.map { e -> all.firstOrNull { it.id == e.id } ?: e.toTrack() } ?: emptyList())
             }
+            LibTab.FILES -> emptyList<LibGroup>() to emptyList() // Files has its own screen and data (files/FilesViewModel)
         }
         // Search: songs must match; category rows show if their name or any of their songs match.
         val visible = if (q.isEmpty()) visible0 else visible0.filter { it.matches(q) }

@@ -108,7 +108,7 @@ fun AudioVerseApp(
         Column(Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (s.screen) {
-                    Screen.LIBRARY -> LibraryScreen(s, vm, onGrant = { launcher.launch(permission) })
+                    Screen.LIBRARY -> LibraryScreen(s, vm, onGrant = { launcher.launch(permission) }, onOpenVideo = { uri, title -> val v = videoVm(); v.open(uri, title); v.player.play(); vm.requestVideoMode("WATCH") })
                     Screen.RADIO -> RadioScreen(s, vm)
                     Screen.NOW_PLAYING -> NowPlayingScreen(s, vm)
                     Screen.DJ -> DjScreen(s, djVm(), onImmersive = { immersive = it }, onExit = { vm.show(Screen.LIBRARY) })
@@ -190,7 +190,7 @@ private fun AddToPlaylistDialog(t: com.jaygordonai.audioverse.app.player.Track, 
 // ---------------------------------------------------------------- Library
 
 @Composable
-private fun LibraryScreen(s: PlayerUi, vm: PlayerViewModel, onGrant: () -> Unit) {
+private fun LibraryScreen(s: PlayerUi, vm: PlayerViewModel, onGrant: () -> Unit, onOpenVideo: (android.net.Uri, String) -> Unit = { _, _ -> }) {
     var creating by remember { mutableStateOf(false) }
     var managingFolders by remember { mutableStateOf(false) }
     var managingServer by remember { mutableStateOf(false) }
@@ -211,6 +211,22 @@ private fun LibraryScreen(s: PlayerUi, vm: PlayerViewModel, onGrant: () -> Unit)
         )
         Spacer(Modifier.height(10.dp))
         ChipRow(LibTab.entries.map { it.name to it.label }, s.libTab.name) { vm.setLibTab(LibTab.valueOf(it)) }
+        if (s.libTab == LibTab.FILES) {
+            FilesScreen(
+                androidx.lifecycle.viewmodel.compose.viewModel<com.jaygordonai.audioverse.app.files.FilesViewModel>(),
+                onOpenVideo = { f -> onOpenVideo(f.uri, f.name) },
+                onPlayAudio = { files, i ->
+                    val tracks = files.map { f ->
+                        s.tracks.firstOrNull { it.id == f.id } ?: com.jaygordonai.audioverse.app.player.Track(
+                            id = f.id, uri = f.uri, title = f.name.substringBeforeLast('.'), artist = "", album = "",
+                            durationMs = f.durationMs, trackNumber = 0, folder = f.folder
+                        )
+                    }
+                    vm.playQueue(tracks, i)
+                }
+            )
+            return@Column
+        }
         OutlinedTextField(
             value = s.query, onValueChange = vm::setQuery, singleLine = true,
             placeholder = { Text("Search song, artist, album or folder") },
