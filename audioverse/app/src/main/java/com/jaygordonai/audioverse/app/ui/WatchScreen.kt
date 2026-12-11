@@ -30,6 +30,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -117,6 +121,9 @@ private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boo
     var openList by rememberSaveable { mutableStateOf<Long?>(null) }
     var newList by remember { mutableStateOf(false) }
     var serverQuery by rememberSaveable { mutableStateOf("") }
+    var speedMenu by remember { mutableStateOf(false) }
+    var urlDialog by remember { mutableStateOf(false) }
+    val pickSub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.loadSubtitle(it) } }
 
     val tv = remember(s.stations) { s.stations.filter { it.type == "tv" && it.ytChannel != null } }
     val more = remember(s.stations) { s.stations.filter { it.cat in StationCatalog.watchCats && it.type != "tv" } }
@@ -183,6 +190,20 @@ private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boo
                         TextButton(onClick = { addVideo = VideoEntry(v.uri.toString(), v.title) }) { Text("+ List", color = AV.Amber) }
                         TextButton(onClick = { vm.player.pause(); onEdit() }) { Text("Cut ›", color = AV.Amber) }
                     }
+                    // Watch Pro tools: speed, ±10 s, external subtitles
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            TextButton(onClick = { speedMenu = true }) { Text("Speed ${if (v.speed % 1f == 0f) v.speed.toInt().toString() else v.speed.toString()}×", color = AV.Amber, fontSize = 13.sp) }
+                            DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+                                listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f).forEach { f ->
+                                    DropdownMenuItem(text = { Text("${f}×") }, onClick = { speedMenu = false; vm.setSpeed(f) })
+                                }
+                            }
+                        }
+                        TextButton(onClick = { vm.seekBy(-10_000) }) { Text("−10s", color = AV.Amber, fontSize = 13.sp) }
+                        TextButton(onClick = { vm.seekBy(10_000) }) { Text("+10s", color = AV.Amber, fontSize = 13.sp) }
+                        TextButton(onClick = { pickSub.launch(arrayOf("application/x-subrip", "text/vtt", "text/x-ssa", "text/plain", "application/octet-stream")) }) { Text("Subtitles", color = AV.Amber, fontSize = 13.sp) }
+                    }
                     if (v.queue.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "Up next ${v.queueIndex + 1} of ${v.queue.size}" + (v.queue.getOrNull(v.queueIndex + 1)?.let { " · ${it.name}" } ?: ""),
@@ -206,6 +227,7 @@ private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boo
                         Button(onClick = { pick.launch(arrayOf("video/*", "video/x-matroska", "application/x-matroska")) }) { Text(if (v.uri == null) "Open a video" else "Open another") }
                         OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("+ Add video folder", color = AV.Amber) }
                     }
+                    OutlinedButton(onClick = { urlDialog = true }) { Text("Play a video link", color = AV.Amber) }
                     Text("Folders can be on the phone, an SD card or a USB drive (e.g. a T5). Videos inside show below.", color = AV.TextMuted, fontSize = 11.sp)
                 }
             }
@@ -342,6 +364,23 @@ private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boo
                 },
                 confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.createPlaylist(name, e); addVideo = null }) { Text("Create & add") } },
                 dismissButton = { TextButton(onClick = { addVideo = null }) { Text("Close") } }
+            )
+        }
+        if (urlDialog) {
+            var link by remember { mutableStateOf("") }
+            var err by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { urlDialog = false },
+                title = { Text("Play a video link") },
+                text = {
+                    Column {
+                        Text("A direct public video (MP4, MKV, WebM) or HLS .m3u8 link. Links with a username or password inside are refused.", fontSize = 12.sp)
+                        OutlinedTextField(value = link, onValueChange = { link = it.take(2000) }, singleLine = true, label = { Text("https://…") })
+                        if (err.isNotBlank()) Text(err, color = AV.Warn, fontSize = 12.sp)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { val e = vm.openUrl(link); if (e != null) err = e else { urlDialog = false; channel = null } }) { Text("Play") } },
+                dismissButton = { TextButton(onClick = { urlDialog = false }) { Text("Cancel") } }
             )
         }
         if (newList) {

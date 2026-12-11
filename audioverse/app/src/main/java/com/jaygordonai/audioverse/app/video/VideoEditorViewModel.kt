@@ -91,7 +91,7 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
         .build().apply {
         setSeekParameters(SeekParameters.EXACT) // frame-accurate marks
         addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) = _ui.update { it.copy(isPlaying = isPlaying) }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { _ui.update { it.copy(isPlaying = isPlaying) }; if (!isPlaying) saveResume() }
             /** MKV movies often carry DTS / TrueHD / AC-3 audio; if this phone can't decode any audio track, say so instead of playing silently. */
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
@@ -110,6 +110,7 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) playNextInQueue()
                 if (state == Player.STATE_READY) {
+                    resumePending?.let { target -> resumePending = null; if (target > 5_000 && (duration == C.TIME_UNSET || target < duration - 10_000)) { seekTo(target); _ui.update { u -> u.copy(message = "Resumed where you left off") } } }
                     val fps = videoFormat?.frameRate?.takeIf { it > 1f } ?: 30f
                     _ui.update { it.copy(durationMs = duration.takeIf { d -> d != C.TIME_UNSET } ?: 0, frameMs = (1000f / fps).toLong().coerceAtLeast(1)) }
                 }
@@ -121,6 +122,7 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             while (isActive) {
                 _ui.update { it.copy(positionMs = player.currentPosition.coerceAtLeast(0)) }
+                if (player.isPlaying && ++tick % 50 == 0) saveResume() // every ~10 s
                 delay(200)
             }
         }
@@ -130,7 +132,9 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
     fun open(uri: Uri, titleHint: String? = null) {
         val remote = uri.scheme == com.jaygordonai.audioverse.app.server.HomeServer.SCHEME
         // Keep read access across restarts so a saved cut list can reopen its video.
-        if (!remote) try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: SecurityException) { }
+        saveResume()
+        if (!remote && uri.scheme == "content") try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+        resumePending = resumePrefs.getLong(uri.toString().take(500), 0L).takeIf { it > 0 }
         val title = titleHint ?: if (remote) "Home server video" else displayName(uri)
         // Cut lists are keyed by the stable link (jellyfin://video/<id>), never by a stream URL.
         val saved = CutListStore.load(ctx, uri.toString())
@@ -153,6 +157,57 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
     } catch (_: Exception) { null } ?: "video.mp4"
 
     val baseName: String get() = _ui.value.title.substringBeforeLast('.')
+
+    // ---------------- Watch Pro ----------------
+    private var tick = 0
+    private var resumePending: Long? = null
+    private val resumePrefs by lazy { ctx.getSharedPreferences("watch_resume", android.content.Context.MODE_PRIVATE) }
+
+    /** Remembers where each video was left (last 100 videos), so reopening it continues from there. */
+    private fun saveResume() {
+        val u = _ui.value.uri ?: return
+        val pos = player.currentPosition; val dur = player.duration
+        val key = u.toString().take(500)
+        val e = resumePrefs.edit()
+        if (dur != C.TIME_UNSET && dur > 0 && pos > dur - 10_000) e.remove(key) else if (pos > 5_000) e.putLong(key, pos)
+        e.apply()
+        if (resumePrefs.all.size > 100) resumePrefs.edit().apply { resumePrefs.all.keys.take(resumePrefs.all.size - 100).forEach { remove(it) } }.apply()
+    }
+
+    fun setSpeed(speed: Float) {
+        val f = speed.coerceIn(0.25f, 3f)
+        player.playbackParameters = PlaybackParameters(f)
+        _ui.update { it.copy(speed = f) }
+    }
+
+    /** Plays a direct public http(s) video or HLS (.m3u8) link. Links with a login inside are refused. */
+    fun openUrl(link: String): String? {
+        val clean = com.jaygordonai.audioverse.app.radio.RadioPlus.cleanUrl(link) ?: return "Enter a direct http(s) video or .m3u8 link without a username or password in it."
+        val u = Uri.parse(clean)
+        open(u, "Network video · " + (u.host ?: "link"))
+        player.play()
+        return null
+    }
+
+    /** Adds an external subtitle file (SRT, VTT, ASS/SSA) to the video that's open, keeping the position. */
+    fun loadSubtitle(sub: Uri) {
+        val item = player.currentMediaItem ?: run { _ui.update { it.copy(message = "Open a video first, then add subtitles.") }; return }
+        try { ctx.contentResolver.takePersistableUriPermission(sub, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+        val name = displayName(sub).lowercase()
+        val mime = when {
+            name.endsWith(".srt") -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
+            name.endsWith(".vtt") -> androidx.media3.common.MimeTypes.TEXT_VTT
+            name.endsWith(".ass") || name.endsWith(".ssa") -> androidx.media3.common.MimeTypes.TEXT_SSA
+            else -> { _ui.update { it.copy(message = "Choose an .srt, .vtt or .ass subtitle file.") }; return }
+        }
+        val cfg = MediaItem.SubtitleConfiguration.Builder(sub).setMimeType(mime).setLanguage("und")
+            .setLabel("External · " + name.take(40)).setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
+        val pos = player.currentPosition; val wasPlaying = player.isPlaying
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+        player.setMediaItem(item.buildUpon().setSubtitleConfigurations(listOf(cfg)).build(), pos)
+        player.prepare(); if (wasPlaying) player.play()
+        _ui.update { it.copy(message = "Subtitles added. Use the player's CC button to switch or turn them off.") }
+    }
 
     // ---------------- Transport ----------------
     fun playPause() { if (player.isPlaying) player.pause() else player.play() }
@@ -330,6 +385,7 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
     fun clearQueue() = _ui.update { it.copy(queue = emptyList(), queueIndex = -1) }
 
     override fun onCleared() {
+        saveResume()
         exportJob?.cancel()
         player.release()
     }
