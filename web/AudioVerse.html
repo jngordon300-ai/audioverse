@@ -118,6 +118,13 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
 .wp-drop{border-style:dashed}.wp-tools{margin-top:8px}.wp-tools label,.wp-edit label{color:var(--m);font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .wp-tools select,.wp-edit select,.wp-tools input[type=number],.wp-edit input[type=number]{background:var(--s2);color:var(--t);border:1px solid var(--l);border-radius:7px;padding:6px;max-width:155px}
 .wp-tools input[type=number],.wp-edit input[type=number]{width:106px}.wp-edit{display:flex;flex-direction:column;gap:12px}.wp-edit h3{margin:0}.wp-player video{max-height:65vh;background:#000}.wp-player{margin:10px 0}.wp-drop[hidden],#wpOutput[hidden]{display:none}
+/* File Explorer – AudioVerse styling */
+.fe-drop{border-style:dashed}.fe-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:10px 0}
+.fe-cat{display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:center;min-height:100px;padding:9px;color:var(--t);text-align:center}.fe-cat.on{border-color:var(--a);background:#F5A52416}.fe-cat-icon{font-size:28px;color:var(--a)}.fe-cat small{font-size:11px;color:var(--m)}
+.fe-bar{height:12px;background:var(--s2);display:flex;border-radius:9px;overflow:hidden;margin:10px 0}.fe-dot{display:inline-block;width:9px;height:9px;border-radius:2px}.fe-color-images{background:#D5A1EA}.fe-color-videos{background:#F5A524}.fe-color-audio{background:#5CC7AF}.fe-color-documents{background:#83B9FF}.fe-color-archives{background:#DC9B75}.fe-color-apps{background:#A5C75E}.fe-color-other{background:#858A97}
+.fe-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:9px}.fe-file{min-width:0;background:var(--s);border:1px solid var(--l);border-radius:12px;overflow:hidden}.fe-selected{border-color:var(--a)}.fe-preview{width:100%;padding:0;text-align:left;border:0;border-radius:0;background:none;overflow:hidden}.fe-thumb{height:105px;background:#101114;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;color:var(--a);font-size:35px}.fe-thumb img{width:100%;height:100%;object-fit:cover}.fe-play{position:absolute;right:8px;bottom:6px;font-size:15px;background:#000b;border-radius:6px;padding:3px 6px;color:#fff}.fe-name,.fe-detail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:6px 8px}.fe-name{font-weight:600}.fe-detail{font-size:11px}.fe-actions{padding:0 6px 6px;gap:4px}.fe-actions button{font-size:11px;padding:3px 6px}.fe-list{grid-template-columns:1fr}.fe-list .fe-file{display:flex;align-items:center}.fe-list .fe-preview{display:grid;grid-template-columns:76px minmax(0,1fr);grid-template-rows:1fr 1fr;align-items:center}.fe-list .fe-thumb{height:52px;grid-row:1/3}.fe-list .fe-actions{flex-wrap:nowrap}.fe-folders{display:flex;gap:6px;flex-wrap:wrap}
+.fe-stage{min-height:90px;max-height:52vh;overflow:auto;background:#0b0c0f;border-radius:10px;display:flex;align-items:center;justify-content:center;padding:8px;margin:8px 0}.fe-stage img{max-width:100%;max-height:46vh;object-fit:contain;transition:transform .15s}.fe-stage video{max-height:46vh}.fe-stage audio{max-width:100%}.fe-stage pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;width:100%;max-height:44vh;overflow:auto}.fe-preview-head h3{overflow-wrap:anywhere;margin:4px 0}
+@media(max-width:540px){.fe-board{grid-template-columns:repeat(3,minmax(0,1fr))}.fe-cat{min-height:84px;padding:4px;font-size:12px}.fe-cat-icon{font-size:23px}.fe-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fe-grid.fe-list{grid-template-columns:1fr}.fe-list .fe-actions button{padding:4px}.fe-thumb{height:92px}}
 </style>
 </head>
 <body>
@@ -130,7 +137,8 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="dj">DJ</button>
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
-    <div class="foot">Browser edition · v0.20.3 Watch Pro<br>Local files stay on device.</div>
+    <button data-tab="files">Files</button>
+    <div class="foot">Browser edition · v0.20.4 File Explorer<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -452,6 +460,7 @@ if ("mediaSession" in navigator) {
 }
 /** One thing at a time, except the two DJ decks which mix. */
 function pauseOthers(who){
+  if(who!=="files"){const fp=$("#fePreviewMedia");if(fp&&["VIDEO","AUDIO"].includes(fp.tagName))fp.pause();}
   if (who !== "main") audio.pause();
   if (who !== "tv") { const v = $("#tvVideo"); v && v.pause(); }
   if (who !== "watch") { wpCancelClip(); const v = $("#watchVideo"); v && v.pause(); if (S.watch.yt) { S.watch.yt = null; } }
@@ -600,7 +609,7 @@ const HOME_ID = "home";
 const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", product: "", remember: false }, store.get("av.home", {}));
 H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
 H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
-const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.20.3"` + (H.token ? `, Token="${H.token}"` : "");
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.20.4"` + (H.token ? `, Token="${H.token}"` : "");
 const homeBase = () => H.url.replace(/\/+$/, "");
 function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, product: H.product, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
 function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
@@ -1268,7 +1277,7 @@ const DJX = {
 
 
 // ---------------- modal ----------------
-function modal(html){ const clip=$("#rpClipAudio"); if(clip){clip.pause();if(rpPreviewUrl){URL.revokeObjectURL(rpPreviewUrl);rpPreviewUrl=null;}} $("#modal").innerHTML = html ? `<div class="modal"><div>${html}</div></div>` : ""; }
+function modal(html){ if($("#fePreviewMedia")||$("#feText")||$("#modal .fe-preview-head"))feClosePreview(); const clip=$("#rpClipAudio"); if(clip){clip.pause();if(rpPreviewUrl){URL.revokeObjectURL(rpPreviewUrl);rpPreviewUrl=null;}} $("#modal").innerHTML = html ? `<div class="modal"><div>${html}</div></div>` : ""; }
 
 // ---------------- render ----------------
 function render(){
@@ -1289,6 +1298,7 @@ function render(){
   const slotD = $("#djSlot"); if (slotD) { slotD.replaceWith(DJX.root()); DJX.refresh(); }
   m.classList.toggle("djmode", S.tab === "dj");
   m.scrollTop = keepScroll;
+  feAfterRender();
 }
 const itemRow = (it, i, act, on) => `<div class="item ${on ? "on" : ""}" data-act="${act}" data-i="${i}"><div class="grow"><div class="t">${esc(it.title)}</div><div class="d">${esc(it.sub)}</div></div>
   ${it.live ? '<span class="badge">LIVE</span>' : ""}<button class="icon" data-act="fav" data-i="${i}" title="Favorite">${inList(1, it.key) ? "♥" : "♡"}</button><button class="icon" data-act="add" data-i="${i}" title="Add to playlist">+</button></div>`;
@@ -1307,6 +1317,7 @@ function homeCard(){
     <div class="row" style="margin-top:8px"><button class="pri" data-act="homein">Sign in</button><span class="warn" id="homeErr"></span></div></div>`;
 }
 const VIEWS = {
+  files(){return feView();},
   library(){
     const L = S.lib; const views = [["songs", "Songs"], ["artists", "Artists"], ["albums", "Albums"], ["playlists", "Playlists"]];
     let body = "", items = [];
@@ -1798,6 +1809,7 @@ $("#nav").addEventListener("click", e => {
   // Leaving a video screen stops its player (it isn't kept in the background).
   if (S.tab === "tv") { tvStop(); const v = $("#tvVideo"); v && v.pause(); S.tv.playing = null; }
   if (S.tab === "watch") { wpClose(); S.watch.yt = null; }
+  if (S.tab === "files" && FE.preview) modal("");
   S.tab = t.dataset.tab; store.set("av.tab", S.tab); render();
 });
 document.addEventListener("click", e => {
@@ -2362,6 +2374,142 @@ document.addEventListener("click",async e=>{const el=e.target.closest("[data-act
  case "wpclip":wpClip();break;case "wpclipcancel":wpCancelClip();break;case "wpconvert":wpConvert();break;case "wpcanceljob":wpCancelJob();break;case "wpgetout":wpGetOutput();break;
  }}catch(err){wpMsg(err.message||"Action unavailable.");}});
 window.addEventListener("beforeunload",wpSavePosition);
+
+// File Explorer: read-only, user-selected sources; no unauthorised storage scanning.
+const FE={files:new Map(),folders:new Set(),list:[],category:"all",folder:"",q:"",sort:"name",layout:"grid",page:0,limit:72,
+ bookmarks:new Set(store.get("av.files.bookmarks",[])),thumbs:new Map(),pending:new Set(),queue:[],workers:0,observer:null,generation:0,
+ scanning:false,status:"",preview:null,previewUrl:null,previewSeq:0,zoom:1,rotation:0,selection:new Set()};
+const FE_EXT={images:"jpg jpeg png gif webp bmp avif heic heif tif tiff ico",documents:"pdf epub txt md csv json log rtf doc docx ppt pptx xls xlsx odt ods",archives:"zip tar gz tgz xz 7z rar",apps:"apk aab"};
+const feKind=f=>{const ext=f.name.split(".").pop().toLowerCase(),mime=f.type||"";if(mime.startsWith("image/")||FE_EXT.images.split(" ").includes(ext))return "images";if(mime.startsWith("video/")||VIDEO_EXT.has(ext))return "videos";if(mime.startsWith("audio/")||AUDIO_EXT.has(ext))return "audio";for(const k of ["documents","archives","apps"])if(FE_EXT[k].split(" ").includes(ext))return k;return "other";};
+const feSize=n=>{let x=Number(n)||0,i=0;while(x>=1024&&i<4){x/=1024;i++;}return (i?x.toFixed(x>=10?1:2):Math.round(x))+" "+["B","KB","MB","GB","TB"][i];};
+const feKey=(f,path)=>path+"|"+f.size+"|"+f.lastModified;
+const feDate=n=>n?new Date(n).toLocaleDateString():"Unknown";
+const feIcon=k=>({images:"▧",videos:"▶",audio:"♫",documents:"▤",archives:"▣",apps:"◇",other:"▱",folder:"📁"}[k]||"▱");
+const feRefresh=()=>{if(S.tab==="files")render();};
+function feAdd(file,path){
+ if(!file||typeof file.name!=="string")return;path=String(path||file.webkitRelativePath||file.name).replace(/\\/g,"/").replace(/^\/+|\/+$/g,"");if(!path)return;
+ const key=feKey(file,path);if(FE.files.has(key))return;
+ const parts=path.split("/");for(let i=1;i<parts.length;i++)FE.folders.add(parts.slice(0,i).join("/"));
+ FE.files.set(key,{key,file,path,name:file.name,kind:feKind(file),size:file.size,modified:file.lastModified,folder:parts.slice(0,-1).join("/")});
+}
+async function feImport(list){
+ if(FE.scanning)return;FE.scanning=true;FE.status="Indexing selected files…";feRefresh();let count=0;
+ try{for(const f of list){if(FE.files.size>=20000){FE.status="20,000-file index limit reached; narrow your folder selection.";break;}feAdd(f);if(++count%400===0){await new Promise(r=>setTimeout(r,0));}}if(FE.files.size<20000)FE.status=count+" files selected. Originals remain unchanged.";}
+ catch(e){FE.status="Indexing stopped: "+e.message;}finally{FE.scanning=false;FE.page=0;feRefresh();}
+}
+async function feDirectory(){
+ if(FE.scanning)return;if(!window.showDirectoryPicker){$("#feDirInput").click();return;}
+ try{const dir=await window.showDirectoryPicker({mode:"read",id:"audioverse-files"});FE.scanning=true;FE.status="Indexing "+dir.name+"…";feRefresh();FE.folders.add(dir.name);
+  let count=0;async function walk(h,path,depth){if(depth>24||FE.files.size>=20000)return;for await(const [name,child] of h.entries()){if(FE.files.size>=20000)return;const p=path+"/"+name;if(child.kind==="directory"){FE.folders.add(p);await walk(child,p,depth+1);}else{try{feAdd(await child.getFile(),p);count++;}catch{}if(count%400===0)await new Promise(r=>setTimeout(r,0));}}}
+  await walk(dir,dir.name,0);FE.status=count+" files indexed"+(FE.files.size>=20000?" (20,000-file limit).":".");
+ }catch(e){if(e.name!=="AbortError"){FE.status="Folder picker unavailable; use Select files or folder instead.";}}finally{FE.scanning=false;FE.page=0;feRefresh();}
+}
+function feSyncLibrary(){
+ for(const s of S.songs)if(s.file)feAdd(s.file,s.path||s.file.name);
+ for(const v of S.videos)if(v.file)feAdd(v.file,(v.folder?v.folder+"/":"")+v.file.name);
+ for(const b of BK.list||[])if(b.file)feAdd(b.file,b.path||b.file.name);
+ FE.status="Imported available AudioVerse library files into the index.";FE.page=0;feRefresh();
+}
+function feMatches(e,now=Date.now()){
+ const c=FE.category,q=FE.q.trim().toLowerCase(),folder=FE.folder;
+ if(folder && !(e.folder===folder||e.folder.startsWith(folder+"/")))return false;
+ if(c==="folders"&&!q&&e.folder!==folder)return false;
+ if(c==="recent"&&e.modified<now-7*86400000)return false;
+ if(c==="favorites"&&!FE.bookmarks.has(e.key))return false;
+ if(c==="downloads"&&!e.path.split("/").some(p=>p.toLowerCase()==="downloads"))return false;
+ if(!["all","folders","recent","favorites","downloads","largest"].includes(c)&&e.kind!==c)return false;
+ return !q||(e.path+" "+e.kind).toLowerCase().includes(q);
+}
+function feVisible(){
+ let a=[...FE.files.values()].filter(e=>feMatches(e));const sort=FE.category==="largest"?"size":FE.sort;
+ return a.sort((x,y)=>sort==="size"?y.size-x.size||x.name.localeCompare(y.name):sort==="date"?y.modified-x.modified||x.name.localeCompare(y.name):sort==="type"?x.kind.localeCompare(y.kind)||x.name.localeCompare(y.name):x.name.localeCompare(y.name,undefined,{numeric:true,sensitivity:"base"}));
+}
+function feStats(){const r={all:{n:0,b:0}};for(const f of FE.files.values()){r[f.kind]||={n:0,b:0};r[f.kind].n++;r[f.kind].b+=f.size;r.all.n++;r.all.b+=f.size;}return r;}
+function feBookmark(e){if(FE.bookmarks.has(e.key))FE.bookmarks.delete(e.key);else if(FE.bookmarks.size<5000)FE.bookmarks.add(e.key);store.set("av.files.bookmarks",[...FE.bookmarks]);feRefresh();}
+function feFolders(){if(FE.category!=="folders"||FE.q)return [];return [...FE.folders].filter(p=>{const i=p.lastIndexOf("/");return (i<0?"":p.slice(0,i))===FE.folder;}).sort((a,b)=>a.localeCompare(b));}
+function feCard(e,i){
+ const thumb=FE.thumbs.get(e.key),selected=FE.selection.has(e.key),visual=["images","videos"].includes(e.kind);
+ return `<article class="fe-file ${selected?"fe-selected":""}" data-fe-key="${esc(e.key)}"><button class="fe-preview" data-act="fepreview" data-i="${i}" title="Preview ${esc(e.name)}"><div class="fe-thumb" ${visual&&!thumb?'data-fe-thumb="'+i+'"':""}>${thumb&&thumb!=="failed"?`<img src="${esc(thumb)}" alt="" loading="lazy">`:`<span>${feIcon(e.kind)}</span>`}${e.kind==="videos"?'<span class="fe-play">▶</span>':""}</div><div class="fe-name">${esc(e.name)}</div><div class="mut fe-detail">${feSize(e.size)} · ${esc(feDate(e.modified))}</div></button><div class="row fe-actions"><button class="icon" data-act="fefav" data-i="${i}" title="Bookmark">${FE.bookmarks.has(e.key)?"★":"☆"}</button><button data-act="feselect" data-i="${i}" title="Select file">${selected?"✓":"Select"}</button><button data-act="fepreview" data-i="${i}">Preview</button></div></article>`;
+}
+function feView(){
+ const st=feStats(),a=feVisible();FE.list=a;const pages=Math.max(1,Math.ceil(a.length/FE.limit));FE.page=Math.min(FE.page,pages-1);const start=FE.page*FE.limit;
+ const cats=[["all","All files","▱"],["folders","Folders","📁"],["downloads","Downloads","↓"],["images","Images","▧"],["videos","Videos","▶"],["audio","Audio","♫"],["documents","Documents","▤"],["archives","Archives","▣"],["apps","APK files","◇"],["recent","Recent (7 days)","◷"],["favorites","Bookmarks","★"],["largest","Largest files","▥"]];
+ const subcats=["images","videos","audio","documents","archives","apps","other"],stats=subcats.filter(k=>st[k]?.n);
+ return `<div class="row"><div class="grow"><h2>Files <span class="rp-plus">EXPLORER</span></h2><div class="sub">Your personal media and file workspace · local and permission-based</div></div><button class="pri" data-act="fepick" ${FE.scanning?"disabled":""}>Select files</button><button data-act="fefolderpick" ${FE.scanning?"disabled":""}>Select folder</button><button data-act="fesync">Import AudioVerse library</button></div>
+ <div id="feDrop" class="card fe-drop"><b>Drop files here</b> <span class="mut">or select a folder, including a mounted USB/NAS folder your device allows you to access. No full-device scan, no file deletion.</span><div role="status" class="mut">${esc(FE.status)}</div></div>
+ <div class="fe-board">${cats.map(([k,l,icon])=>`<button data-act="fecat" data-k="${k}" class="fe-cat ${FE.category===k?"on":""}"><span class="fe-cat-icon">${icon}</span><b>${l}</b><small>${st[k]?st[k].n+" · "+feSize(st[k].b):k==="folders"?FE.folders.size+" indexed":""}</small></button>`).join("")}</div>
+ <div class="card"><div class="row"><b class="grow">Selected storage analysis</b><span class="amber">${st.all.n} files · ${feSize(st.all.b)}</span></div><div class="fe-bar">${stats.map(k=>`<div title="${k} ${feSize(st[k].b)}" class="fe-color-${k}" style="width:${st.all.b?st[k].b/st.all.b*100:0}%"></div>`).join("")}</div><div class="row">${stats.map(k=>`<span class="mut"><span class="fe-dot fe-color-${k}"></span> ${k}: ${feSize(st[k].b)}</span>`).join("")}</div><div class="mut" style="font-size:11px">Totals are for imported files only; this is not a device disk-usage measurement.</div></div>
+ <div class="row"><input type="search" id="feQ" class="grow" placeholder="Search names or folder paths" value="${esc(FE.q)}"><select id="feSort" aria-label="Sort">${[["name","Name"],["date","Newest"],["size","Largest"],["type","Type"]].map(([k,l])=>`<option value="${k}" ${FE.sort===k?"selected":""}>${l}</option>`).join("")}</select><button data-act="felayout" data-k="grid" class="${FE.layout==="grid"?"pri":""}">Grid</button><button data-act="felayout" data-k="list" class="${FE.layout==="list"?"pri":""}">List</button></div>
+ ${FE.category==="folders"?`<div class="row"><button data-act="feup" ${FE.folder?"":"disabled"}>↑ Up</button><b>${esc(FE.folder||"All locations")}</b></div><div class="fe-folders">${feFolders().map(p=>`<button data-act="feopendir" data-k="${esc(p)}">📁 ${esc(p.split("/").pop())}</button>`).join("")}</div>`:""}
+ <div class="row" style="margin:10px 0"><span class="mut grow">${a.length} matches · Page ${FE.page+1} of ${pages}</span><button data-act="feprev" ${FE.page?"":"disabled"}>Previous</button><button data-act="fenext" ${FE.page+1<pages?"":"disabled"}>Next</button></div>
+ ${FE.selection.size?`<div class="card row"><b class="grow">${FE.selection.size} selected</b><button data-act="feclearselect">Clear selection</button><button data-act="feremove">Remove from index only</button></div>`:""}
+ <div class="fe-grid ${FE.layout==="list"?"fe-list":""}">${a.slice(start,start+FE.limit).map((e,i)=>feCard(e,start+i)).join("")||'<div class="mut">No matching files. Select files or a folder to start.</div>'}</div>`;
+}
+function feThumbUrl(e){
+ return new Promise(resolve=>{
+  const u=URL.createObjectURL(e.file);let done=false,timer,media;
+  function clean(result){if(done)return;done=true;clearTimeout(timer);if(media){media.onload=media.onerror=media.onloadeddata=media.onseeked=null;if(media.tagName==="VIDEO"){media.pause();media.removeAttribute("src");media.load();}}URL.revokeObjectURL(u);resolve(result);}
+  function capture(w,h){try{if(!w||!h){clean("failed");return;}let scale=Math.min(1,320/w,200/h),c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));c.getContext("2d").drawImage(media,0,0,c.width,c.height);clean(c.toDataURL("image/jpeg",.72));}catch{clean("failed");}}
+  timer=setTimeout(()=>clean("failed"),8000);
+  if(e.kind==="images"){media=new Image();media.onload=()=>capture(media.naturalWidth,media.naturalHeight);media.onerror=()=>clean("failed");media.src=u;}
+  else{media=document.createElement("video");media.preload="metadata";media.muted=true;media.playsInline=true;media.onerror=()=>clean("failed");media.onloadeddata=()=>{try{if(Number.isFinite(media.duration)&&media.duration>1){media.onseeked=()=>capture(media.videoWidth,media.videoHeight);media.currentTime=Math.min(3,media.duration*.12);}else capture(media.videoWidth,media.videoHeight);}catch{capture(media.videoWidth,media.videoHeight);}};media.preload="auto";media.src=u;media.load();}
+ });
+}
+function fePump(){
+ while(FE.workers<2&&FE.queue.length){const {entry:e,generation}=FE.queue.shift();if(generation!==FE.generation){FE.pending.delete(e.key);continue;}FE.workers++;feThumbUrl(e).then(url=>{
+  if(FE.files.has(e.key)){if(FE.thumbs.size>=300)FE.thumbs.delete(FE.thumbs.keys().next().value);FE.thumbs.set(e.key,url);}
+  if(generation===FE.generation&&S.tab==="files"){for(const el of document.querySelectorAll("[data-fe-key]")){if(el.dataset.feKey!==e.key)continue;const box=el.querySelector(".fe-thumb");if(url!=="failed"&&box){const img=document.createElement("img");img.src=url;img.alt="";const prev=box.querySelector("span:not(.fe-play)");prev?.replaceWith(img);}}}
+ }).finally(()=>{FE.pending.delete(e.key);FE.workers--;fePump();});}
+}
+function feAfterRender(){
+ FE.observer?.disconnect();FE.generation++;FE.queue=[];FE.pending=new Set();
+ if(S.tab!=="files")return;const gen=FE.generation;const enqueue=el=>{const e=FE.list[+el.dataset.feThumb];if(!e||FE.thumbs.has(e.key)||FE.pending.has(e.key))return;FE.pending.add(e.key);FE.queue.push({entry:e,generation:gen});fePump();};
+ if(window.IntersectionObserver){FE.observer=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){enqueue(e.target);FE.observer.unobserve(e.target);}},{root:$("#main"),rootMargin:"120px"});document.querySelectorAll("[data-fe-thumb]").forEach(t=>FE.observer.observe(t));}else document.querySelectorAll("[data-fe-thumb]").forEach(enqueue);
+}
+function feClosePreview(){
+ FE.previewSeq++;const m=$("#fePreviewMedia");if(m&&["VIDEO","AUDIO"].includes(m.tagName)){m.pause();m.removeAttribute("src");m.load();}
+ if(FE.previewUrl){URL.revokeObjectURL(FE.previewUrl);FE.previewUrl=null;}FE.preview=null;
+}
+function feImageStyle(){const img=$("#fePreviewMedia");if(img&&img.tagName==="IMG")img.style.transform="scale("+FE.zoom+") rotate("+FE.rotation+"deg)";}
+async function fePreview(e){
+ if(!e)return;modal("");FE.preview=e;const seq=++FE.previewSeq;FE.zoom=1;FE.rotation=0;const type=e.kind,filename=e.name.toLowerCase(),isText=/\.(txt|md|csv|json|log|srt|vtt)$/i.test(filename);
+ const pos=FE.list.findIndex(x=>x.key===e.key);const preview=["images","videos","audio"].includes(type),u=preview?URL.createObjectURL(e.file):null;FE.previewUrl=u;
+ // modal() clears the previous preview only when it actually exists.
+ modal(`<div class="fe-preview-head"><h3>${esc(e.name)}</h3><div class="mut">${esc(e.path)} · ${feSize(e.size)} · ${esc(feDate(e.modified))}</div></div><div class="fe-stage">${type==="images"?`<img id="fePreviewMedia" src="${esc(u)}" alt="${esc(e.name)}">`:type==="videos"?`<video id="fePreviewMedia" src="${esc(u)}" controls playsinline preload="metadata"></video>`:type==="audio"?`<audio id="fePreviewMedia" src="${esc(u)}" controls preload="metadata"></audio>`:isText?'<pre id="feText">Loading…</pre>':type==="archives"&&filename.endsWith(".zip")?'<pre id="feText">Reading archive contents…</pre>':'<div class="mut">No inline preview for this format. Download a copy or open in an integrated AudioVerse module when available.</div>'}</div>
+ <div id="fePreviewStatus" class="mut" role="status"></div>
+ <div class="row">${type==="images"?'<button data-act="fezoom" data-k="1.25">Zoom +</button><button data-act="fezoom" data-k=".8">Zoom −</button><button data-act="ferotate">Rotate</button><button data-act="fereset">Reset</button>':""}
+ ${["videos","audio"].includes(type)||/\.(epub|pdf)$/i.test(filename)?'<button class="pri" data-act="feopen">Open in AudioVerse</button>':""}<button data-act="fedownload">Download copy</button><button data-act="feinfo">File details</button></div>
+ <div class="row"><button data-act="feadj" data-k="-1" ${pos>0?"":"disabled"}>← Previous</button><button data-act="feadj" data-k="1" ${pos>=0&&pos<FE.list.length-1?"":"disabled"}>Next →</button><span class="grow"></span><button data-act="close">Close</button></div>`);
+ const m=$("#fePreviewMedia"),status=$("#fePreviewStatus");if(m){m.onerror=()=>{if(status)status.textContent="Preview not supported by this browser; use Watch Pro/local conversion for video or download the original.";};if(type==="images")m.onload=()=>{if(status)status.textContent=m.naturalWidth+" × "+m.naturalHeight;};if(type==="videos")m.onloadedmetadata=()=>{if(status)status.textContent=m.videoWidth+" × "+m.videoHeight+" · "+wpTime(m.duration);};if(type==="audio"||type==="videos")m.onplay=()=>pauseOthers("files");}
+ if(isText){try{const t=await e.file.slice(0,128*1024).text();if(seq===FE.previewSeq&&$("#feText"))$("#feText").textContent=t+(e.size>128*1024?"\n… truncated at 128 KiB":"");}catch{if(seq===FE.previewSeq&&$("#feText"))$("#feText").textContent="Unable to read text.";}}
+ else if(type==="archives"&&filename.endsWith(".zip")){try{if(e.file.size>100*1024*1024)throw Error("Archive too large");const zip=await openZip(e.file);if(seq===FE.previewSeq&&$("#feText")){const names=[...zip.entries.keys()];$("#feText").textContent=names.slice(0,500).join("\n")+(names.length>500?"\n… 500-entry preview limit":"");}}catch{if(seq===FE.previewSeq&&$("#feText"))$("#feText").textContent="Archive preview unsupported or damaged.";}}
+}
+async function feOpen(e){
+ if(!e)return;modal("");
+ if(e.kind==="videos"){$("#nav button[data-tab=watch]").click();await wpOpenFile(e.file);}
+ else if(e.kind==="audio"){const song=songFromFile(e.file,e.path);if(!S.songs.some(s=>s.id===song.id))S.songs.push(song);playQueue([songItem(song)],0);}
+ else if(/\.(epub|pdf)$/i.test(e.name)){ $("#nav button[data-tab=books]").click();booksPicked([e.file]);const b=BK.list.find(b=>b.file===e.file)||BK.list.find(b=>b.path===(e.file.webkitRelativePath||e.name)&&b.size===e.size);if(b)openBook(b);}
+}
+document.body.insertAdjacentHTML("beforeend",'<input type="file" id="feInput" multiple hidden><input type="file" id="feDirInput" webkitdirectory multiple hidden>');
+$("#feInput").onchange=e=>{feImport([...e.target.files]);e.target.value="";};$("#feDirInput").onchange=e=>{feImport([...e.target.files]);e.target.value="";};
+document.addEventListener("dragover",e=>{if(e.target.closest("#feDrop"))e.preventDefault();});
+document.addEventListener("drop",e=>{if(e.target.closest("#feDrop")){e.preventDefault();feImport([...e.dataTransfer.files]);}});
+document.addEventListener("input",e=>{if(e.target.id==="feQ"){FE.q=e.target.value;FE.page=0;refocus("feQ");}});
+document.addEventListener("change",e=>{if(e.target.id==="feSort"){FE.sort=e.target.value;FE.page=0;feRefresh();}});
+document.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el||!el.dataset.act.startsWith("fe"))return;const a=el.dataset.act,k=el.dataset.k,entry=FE.list[+el.dataset.i];switch(a){
+ case "fepick":$("#feInput").click();break;case "fefolderpick":feDirectory();break;case "fesync":feSyncLibrary();break;
+ case "fecat":FE.category=k;FE.folder="";FE.page=0;feRefresh();break;case "felayout":FE.layout=k;feRefresh();break;
+ case "feopendir":FE.folder=k;FE.page=0;feRefresh();break;case "feup":FE.folder=FE.folder.split("/").slice(0,-1).join("/");FE.page=0;feRefresh();break;
+ case "feprev":FE.page=Math.max(0,FE.page-1);feRefresh();break;case "fenext":FE.page++;feRefresh();break;
+ case "fepreview":fePreview(entry);break;case "fefav":if(entry)feBookmark(entry);break;
+ case "feselect":if(entry){if(!FE.selection.delete(entry.key))FE.selection.add(entry.key);feRefresh();}break;
+ case "feclearselect":FE.selection.clear();feRefresh();break;
+ case "feremove":for(const k of FE.selection){FE.files.delete(k);FE.thumbs.delete(k);}FE.selection.clear();FE.status="Removed from this index only; the original files were not deleted.";feRefresh();break;
+ case "feadj":{const p=FE.list.findIndex(x=>x.key===FE.preview?.key),n=FE.list[p+Number(k)];if(n)fePreview(n);break;}
+ case "fezoom":FE.zoom=Math.min(4,Math.max(.5,FE.zoom*Number(k)));feImageStyle();break;case "ferotate":FE.rotation=(FE.rotation+90)%360;feImageStyle();break;case "fereset":FE.rotation=0;FE.zoom=1;feImageStyle();break;
+ case "feopen":feOpen(FE.preview);break;case "fedownload":if(FE.preview)wpDownload(FE.preview.file,FE.preview.name);break;
+ case "feinfo":if(FE.preview){const d=$("#fePreviewStatus");if(d)d.textContent=FE.preview.path+" · "+FE.preview.file.type+" · "+FE.preview.size.toLocaleString()+" bytes · "+new Date(FE.preview.modified).toLocaleString();}break;
+}});
 
 if (!VIEWS[S.tab]) S.tab = "library";
 render();
