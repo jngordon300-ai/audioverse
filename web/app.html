@@ -71,6 +71,7 @@ main.djmode{padding:8px 10px}
 input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accent-color:var(--c,var(--a))}
 .cues{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}.cues button{border-color:color-mix(in srgb,var(--k) 60%,transparent);color:var(--m);background:var(--p2);height:30px}
 .cues button.set{background:var(--k);color:#000}
+.mixr{display:grid;grid-template-columns:1fr 1fr auto;gap:4px;margin-bottom:4px}.mixr button{font-size:11px}.mixr button b{font-variant-numeric:tabular-nums;margin-left:3px}#mxi0.set,#mxi1.set{border-color:#7BD88F;color:#7BD88F}#mxo0.set,#mxo1.set{border-color:#FF5C7A;color:#FF5C7A}#djProg.on{border-color:#FF5C7A;color:#FF5C7A;background:#FF5C7A22}
 .loops{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr 1.6fr;gap:4px}.loops button.on{border-color:#7BD88F;color:#7BD88F;background:#7BD88F22}
 .mx{background:var(--s);border:1px solid var(--l);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px}
 .mxs{display:grid;grid-template-columns:1fr 44px 44px 1fr;gap:6px;flex:1}
@@ -138,7 +139,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
     <button data-tab="files">Files</button>
-    <div class="foot">Browser edition · v0.20.5 DJ Crates<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.20.6 Mix Program<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -239,7 +240,7 @@ const S = {
   queue: [], qi: -1,
   // IPTV links are session-only (Council U29): nothing with a login is ever written to browser storage.
   tv: { sources: [], freeOn: store.get("av.tv.free", false), sel: null, channels: [], group: null, q: "", loading: false, err: "", playing: null, showAdult: store.get("av.tv.adult", false), hidden: 0, recent: [], lists: false, favs: new Set(store.get("av.tv.favs", [])) },
-  dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0, queues: [[], []], autopilot: false, group: null },
+  dj: { fader: 0, curve: "power", fadeSec: 8, fading: false, target: 0, src: "songs", q: "", padVol: .8, clearCues: false, msg: "", msgAt: 0, queues: [[], []], autopilot: false, program: false, startAt: "zero", syncOnMix: true, group: null },
   watch: { yt: null, video: null }
 };
 try { localStorage.removeItem("av.tv.sources"); } catch {} // wipe links saved by older versions' "Remember"

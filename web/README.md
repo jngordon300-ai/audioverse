@@ -35,3 +35,8 @@
 - Import: AudioVerse crate, `.m3u/.m3u8`, Spotify playlist CSV (Exportify format), or pasted `Artist - Title` lines.
 - Songs match against loaded music (feat./remaster tags ignored, accents folded); load All→A, All→B, or Split (uses the crate's deck tag, else alternates). Missing songs get Spotify search links and "Copy missing".
 - Crates hold titles/artists only — no audio, file paths, or logins. Imports cap at 4 MB / 5,000 songs; all text is escaped before display.
+
+## v0.20.6 Mix Program
+- Each deck has **MIX IN** (where the song starts when it's mixed in; blank = beginning or hot cue 1) and **MIX OUT** (when the playing song reaches it, the crossfade starts). Tap to set at the playhead, tap near it again to clear, or ⏱ to type exact times (m:ss.s).
+- **MIX PROGRAM** arms it: at Deck A's MIX OUT, Deck B seeks to its MIX IN, BPM-syncs (optional), and the fade-length crossfade runs. Works with AUTOPILOT (refills the emptied deck from its queue) or alone.
+- Mix points are saved per song (green IN / red OUT markers on the waveforms) and travel inside crates (`mixIn` / `mixOut` in ms).
