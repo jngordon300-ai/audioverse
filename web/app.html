@@ -138,7 +138,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
     <button data-tab="files">Files</button>
-    <div class="foot">Browser edition · v0.20.4 File Explorer<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.20.5 DJ Crates<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -543,7 +543,7 @@ const HOME_ID = "home";
 const H = Object.assign({ url: "", token: "", uid: "", sid: "", user: "", product: "", remember: false }, store.get("av.home", {}));
 H.dev = store.get("av.home.dev", "") || (() => { const d = "web-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); store.set("av.home.dev", d); return d; })();
 H.live = null; H.retries = 0; H.proxy = false; H.cachedAt = store.get("av.home.at", 0);
-const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.20.4"` + (H.token ? `, Token="${H.token}"` : "");
+const homeAuthHeader = () => `MediaBrowser Client="AudioVerse Web", Device="Browser", DeviceId="${H.dev}", Version="0.20.5"` + (H.token ? `, Token="${H.token}"` : "");
 const homeBase = () => H.url.replace(/\/+$/, "");
 function homeSave(){ if (H.remember && H.token) store.set("av.home", { url: H.url, token: H.token, uid: H.uid, sid: H.sid, user: H.user, product: H.product, remember: true }); else { try { localStorage.removeItem("av.home"); localStorage.removeItem("av.home.ch"); localStorage.removeItem("av.home.at"); } catch {} } }
 function homeBlocked(url){ // an https page can't call a plain-http server (mixed content)
@@ -800,6 +800,7 @@ document.addEventListener("click", e => {
     case "plcreate": { const nm = $("#plName").value.trim().slice(0, 40); if (nm) { S.playlists.push({ id: Date.now(), name: nm, items: [] }); savePlaylists(); render(); } break; }
     case "pldel": S.playlists = S.playlists.filter(p => String(p.id) !== String(S.lib.group) || p.id === 1); savePlaylists(); S.lib.group = null; render(); break;
     case "close": modal(""); break;
+    case "crexp": case "crimp": case "crload": case "crsave": case "crmiss": if (typeof CRATE !== "undefined") CRATE.act(a, k); break;
     case "rcat": S.radio.cat = k; render(); break;
     case "rplay": { const pl = S.radioItems.filter(s => s.type === "audio"); playQueue(pl.map(stationItem), pl.indexOf(S.radioItems[i])); break; }
     case "ropen": openExternal(S.radioItems[i].url); break;

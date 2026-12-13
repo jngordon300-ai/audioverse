@@ -1,0 +1,534 @@
+{
+ "format": "audioverse-crate",
+ "version": 1,
+ "name": "Hip Hop in Love",
+ "created": "2026-12-13T02:13:54.747089Z",
+ "app": "AudioVerse",
+ "tracks": [
+  {
+   "title": "I'll Be There for You/You're All I Need to Get By",
+   "artist": "Method Man & Mary J. Blige",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "I Need Love",
+   "artist": "LL Cool J",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Hey Lover",
+   "artist": "LL Cool J",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "'03 Bonnie & Clyde",
+   "artist": "Jay-Z & Beyoncé",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Crazy in Love",
+   "artist": "Beyoncé",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "The Light",
+   "artist": "Common",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "You Got Me",
+   "artist": "The Roots",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Always on Time",
+   "artist": "Ja Rule",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Mesmerize",
+   "artist": "Ja Rule",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Dilemma",
+   "artist": "Nelly",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "What's Luv?",
+   "artist": "Fat Joe",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Foolish",
+   "artist": "Ashanti",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Mrs. Officer",
+   "artist": "Lil Wayne",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Best I Ever Had",
+   "artist": "Drake",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Find Your Love",
+   "artist": "Drake",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Bound 2",
+   "artist": "Kanye West",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Power Trip",
+   "artist": "J. Cole",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Crooked Smile",
+   "artist": "J. Cole",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "LOVE.",
+   "artist": "Kendrick Lamar",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Lotus Flower Bomb",
+   "artist": "Wale",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Beware",
+   "artist": "Big Sean",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Flex (Ooh, Ooh, Ooh)",
+   "artist": "Rich Homie Quan",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Into You",
+   "artist": "Fabolous",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Karma",
+   "artist": "Lloyd Banks",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "If I Ruled the World (Imagine That)",
+   "artist": "Nas",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Brown Skin Lady",
+   "artist": "Black Star",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Now That We Found Love",
+   "artist": "Heavy D & The Boyz",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Do for Love",
+   "artist": "Tupac",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "One More Chance (Remix)",
+   "artist": "The Notorious B.I.G.",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Hot Boyz",
+   "artist": "Missy Elliott",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Love Is Blind",
+   "artist": "Eve",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Same Drugs",
+   "artist": "Chance the Rapper",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Don't",
+   "artist": "Bryson Tiller",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Trap Queen",
+   "artist": "Fetty Wap",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Pretty Little Fears",
+   "artist": "6LACK",
+   "album": "",
+   "ms": 0,
+   "deck": "A"
+  },
+  {
+   "title": "Nice & Slow",
+   "artist": "Usher",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "You Make Me Wanna...",
+   "artist": "Usher",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "So Anxious",
+   "artist": "Ginuwine",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Differences",
+   "artist": "Ginuwine",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Let's Get Married",
+   "artist": "Jagged Edge",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "In My Bed",
+   "artist": "Dru Hill",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "I'll Make Love to You",
+   "artist": "Boyz II Men",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "End of the Road",
+   "artist": "Boyz II Men",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Back at One",
+   "artist": "Brian McKnight",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "All the Things (Your Man Won't Do)",
+   "artist": "Joe",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "I Wanna Know",
+   "artist": "Joe",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Forever My Lady",
+   "artist": "Jodeci",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "All My Life",
+   "artist": "K-Ci & JoJo",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Be Without You",
+   "artist": "Mary J. Blige",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "At Your Best (You Are Love)",
+   "artist": "Aaliyah",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Have You Ever?",
+   "artist": "Brandy",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Angel of Mine",
+   "artist": "Monica",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "If I Ain't Got You",
+   "artist": "Alicia Keys",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Love",
+   "artist": "Keyshia Cole",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Let Me Love You",
+   "artist": "Mario",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "So Sick",
+   "artist": "Ne-Yo",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Love",
+   "artist": "Musiq Soulchild",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Ascension (Don't Ever Wonder)",
+   "artist": "Maxwell",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Untitled (How Does It Feel)",
+   "artist": "D'Angelo",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Ex-Factor",
+   "artist": "Lauryn Hill",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Next Lifetime",
+   "artist": "Erykah Badu",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Adorn",
+   "artist": "Miguel",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Earned It",
+   "artist": "The Weeknd",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Best Part",
+   "artist": "H.E.R.",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Get You",
+   "artist": "Daniel Caesar",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Versace on the Floor",
+   "artist": "Bruno Mars",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "With You",
+   "artist": "Chris Brown",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "When We",
+   "artist": "Tank",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "The Weekend",
+   "artist": "SZA",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Endless Love",
+   "artist": "Lionel Richie & Diana Ross",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Here and Now",
+   "artist": "Luther Vandross",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "I Will Always Love You",
+   "artist": "Whitney Houston",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Sweet Love",
+   "artist": "Anita Baker",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Before I Let Go",
+   "artist": "Frankie Beverly & Maze",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  },
+  {
+   "title": "Close the Door",
+   "artist": "Teddy Pendergrass",
+   "album": "",
+   "ms": 0,
+   "deck": "B"
+  }
+ ]
+}

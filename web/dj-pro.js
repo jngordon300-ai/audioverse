@@ -328,6 +328,7 @@ const DJX = {
     const el = document.createElement("div"); el.className = "djx"; el.id = "djx";
     el.innerHTML = `<div class="djtop"><b class="amber" style="letter-spacing:.15em">AUDIOVERSE DJ</b><span class="grow djmsg" id="djMsg"></span>
         <button data-dj="auto" id="djAuto" title="When a track nears its end, the other deck syncs and fades in; queues refill the decks">AUTOPILOT</button>
+        <button data-dj="crates" title="Export, share and import song lists for Queue A / B">CRATES</button>
         <button data-dj="delcues" id="djDel">Delete cues</button></div>
       <canvas class="wave" id="wv0" data-n="0"></canvas><canvas class="wave" id="wv1" data-n="1"></canvas>
       <div class="djmain">${deckHtml(0)}
@@ -357,6 +358,7 @@ const DJX = {
         case "al": DJ.autoLoop(d, +b.dataset.i); break; case "lt": DJ.toggleLoop(d); break;
         case "vinyl": d.vinyl = !d.vinyl; break; case "echo": d.echo = !d.echo; DJ.applyStrip(d); break;
         case "delcues": S.dj.clearCues = !S.dj.clearCues; break;
+        case "crates": CRATE.open(); break;
         case "fade": DJ.fade(d.n); break;
         case "curve": S.dj.curve = { power: "linear", linear: "cut", cut: "power" }[S.dj.curve]; DJ.applyMix(); break;
         case "secs": S.dj.fadeSec = { 4: 8, 8: 16, 16: 32, 32: 4 }[S.dj.fadeSec] || 8; break;
@@ -544,5 +546,120 @@ const DJX = {
     const a = (((sec * 1000) % DJM.MS_PER_TURN) / DJM.MS_PER_TURN) * 2 * Math.PI - Math.PI / 2;
     g.strokeStyle = "#fff"; g.lineWidth = 5 * dpr; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * .55, cy + Math.sin(a) * r * .55); g.lineTo(cx + Math.cos(a) * r * .92, cy + Math.sin(a) * r * .92); g.stroke();
     g.strokeStyle = "#7BD88F"; g.lineWidth = 4 * dpr; g.beginPath(); g.arc(cx, cy, r * .24, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, d.level)); g.stroke();
+  }
+};
+
+// ---------------- DJ Crates: export / import / match (AudioVerse crate v1) ----------------
+// A crate is a song list (title, artist, album, length, optional deck A/B). It never contains audio, file paths
+// or logins, so it is safe to share. Import accepts AudioVerse .json, .m3u/.m3u8, Exportify-style CSV
+// (Spotify playlist export) and plain "Artist - Title" text. Songs are matched to music already in AudioVerse.
+const CRATE = {
+  norm(s){ return String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .replace(/\((?:feat|ft|with|featuring)[^)]*\)|\[(?:feat|ft|with)[^\]]*\]/g, " ").replace(/\b(feat|ft|featuring)\.?\s.*$/, " ")
+    .replace(/\s-\s(?:remaster(?:ed)?|\d{4} remaster|radio edit|single version|album version|explicit|clean).*$/i, " ")
+    .replace(/\((?:remaster(?:ed)?[^)]*|radio edit|single version|album version|explicit|clean|edit)\)/g, " ")
+    .replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim(); },
+  // -> [{title, artist, album, ms, deck}]
+  parse(text, name = ""){
+    text = String(text || "").replace(/^﻿/, ""); const out = []; const add = (title, artist, extra = {}) => {
+      title = String(title || "").trim().slice(0, 200); artist = String(artist || "").trim().slice(0, 200);
+      if (title) out.push({ title, artist, album: String(extra.album || "").slice(0, 200), ms: +extra.ms || 0, deck: extra.deck === "B" ? "B" : extra.deck === "A" ? "A" : "" }); };
+    const t = text.trim();
+    if (t.startsWith("{")) { try { const j = JSON.parse(t); if (j.format !== "audioverse-crate") throw 0;
+        (j.tracks || []).slice(0, 5000).forEach(x => add(x.title, x.artist, x)); return { name: String(j.name || name).slice(0, 60), tracks: out }; } catch { return { name, tracks: [], error: "That file isn't an AudioVerse crate." }; } }
+    const lines = t.split(/\r?\n/);
+    // CSV with a header row (e.g. Exportify: "Track Name","Artist Name(s)","Album Name",...,"Duration (ms)")
+    if (/track name/i.test(lines[0] || "") && /artist/i.test(lines[0] || "")) {
+      const csv = l => { const r = []; let cur = "", q = false; for (let i = 0; i < l.length; i++) { const c = l[i];
+        if (q) { if (c === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+        else if (c === '"') q = true; else if (c === ",") { r.push(cur); cur = ""; } else cur += c; } r.push(cur); return r; };
+      const h = csv(lines[0]).map(x => x.toLowerCase()); const ti = h.findIndex(x => x.includes("track name")), ai = h.findIndex(x => x.includes("artist")),
+        al = h.findIndex(x => x.includes("album name")), du = h.findIndex(x => x.includes("duration"));
+      lines.slice(1, 5001).forEach(l => { if (!l.trim()) return; const c = csv(l); add(c[ti], (c[ai] || "").split(/[,;]/)[0], { album: c[al], ms: c[du] }); });
+      return { name, tracks: out };
+    }
+    let ext = null, skipped = 0;
+    for (const raw of lines.slice(0, 5000)) {
+      const l = raw.trim(); if (!l) continue;
+      if (/^#EXTINF/i.test(l)) { const m = l.match(/^#EXTINF:(-?\d+)[^,]*,(.*)$/i); ext = m ? { secs: +m[1], label: m[2] } : null; continue; }
+      if (l.startsWith("#")) continue;
+      if (/^https?:\/\//i.test(l) || /^spotify:/i.test(l)) { if (ext) { const [a, b] = CRATE.split(ext.label); add(b, a, { ms: ext.secs * 1000 }); ext = null; } else skipped++; continue; }
+      if (ext) { const [a, b] = CRATE.split(ext.label); add(b, a, { ms: ext.secs * 1000 }); ext = null; continue; }
+      const isPath = /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(l) || /^([a-z]:)?[\\/]/i.test(l);
+      const file = (isPath ? l.split(/[\\/]/).pop() : l).replace(/\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i, "");
+      const [a, b] = CRATE.split(file.replace(/^\d{1,3}[\s.\-_]+/, "")); add(b, a);
+    }
+    return { name, tracks: out, skipped };
+  },
+  split(label){ // "Artist - Title" | "Title by Artist" | "Title"
+    const s = String(label || "").trim(); let m = s.match(/^(.+?)\s+[-–—]\s+(.+)$/); if (m) return [m[1], m[2]];
+    m = s.match(/^(.+?)\s+by\s+(.+)$/i); if (m) return [m[2], m[1]]; return ["", s]; },
+  // Match crate tracks to songs in the loaded library. Exact title + artist first, then title + partial artist,
+  // then a unique title. Returns [{t, song|null, how}]
+  match(tracks){
+    const idx = new Map(); S.songs.forEach(s => { const k = CRATE.norm(s.title); if (!idx.has(k)) idx.set(k, []); idx.get(k).push(s); });
+    return tracks.map(t => {
+      const c = idx.get(CRATE.norm(t.title)) || []; const a = CRATE.norm(t.artist);
+      let song = a && c.find(s => CRATE.norm(s.artist) === a) || null, how = song ? "exact" : "";
+      if (!song && a) { const a1 = a.split(" and ")[0]; song = c.find(s => { const sa = CRATE.norm(s.artist); return sa.includes(a1) || a1.includes(sa); }) || null; if (song) how = "close"; }
+      if (!song && c.length === 1 && !a) { song = c[0]; how = "title"; }
+      return { t, song, how };
+    });
+  },
+  fromItems(items, deck){ return items.filter(it => it.kind === "song" && it.song).map(it => ({ title: it.song.title, artist: it.song.artist || "", album: it.song.album || "", ms: Math.round((it.song.duration || 0) * 1000) || 0, deck })); },
+  toJSON(name, tracks){ return JSON.stringify({ format: "audioverse-crate", version: 1, name, created: new Date().toISOString(), app: "AudioVerse", tracks }, null, 1); },
+  toM3U(name, tracks){ return "#EXTM3U\n#PLAYLIST:" + name.replace(/\n/g, " ") + "\n" + tracks.map(t => `#EXTINF:${Math.round((t.ms || 0) / 1000) || -1},${t.artist ? t.artist + " - " : ""}${t.title}\n${(t.artist ? t.artist + " - " : "") + t.title}.mp3`).join("\n") + "\n"; },
+  toText(name, tracks){ return name + "\n" + tracks.map((t, i) => `${i + 1}. ${t.artist ? t.artist + " - " : ""}${t.title}${t.deck ? "  [" + t.deck + "]" : ""}`).join("\n"); },
+  fileName(name, ext){ return (name.replace(/[^\w \-]+/g, "").trim().slice(0, 60) || "AudioVerse crate") + ext; },
+  download(name, ext, body, type){ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = CRATE.fileName(name, ext); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); },
+  last: null, // last import result
+  open(){
+    const qa = S.dj.queues[0].length, qb = S.dj.queues[1].length;
+    modal(`<h3>DJ crates</h3>
+      <div class="mut" style="font-size:12px">A crate is a song list you can curate anywhere and load into Queue A / Queue B. Crates never contain audio, file paths or logins.</div>
+      <h4 style="margin:10px 0 4px">Export the queues</h4>
+      <input type="text" id="crName" maxlength="60" placeholder="Crate name" value="${esc(S.dj.crateName || "My crate")}">
+      <div class="row" style="flex-wrap:wrap;margin-top:6px"><button data-act="crexp" data-k="json" ${qa + qb ? "" : "disabled"}>Save crate (.json)</button><button data-act="crexp" data-k="m3u" ${qa + qb ? "" : "disabled"}>.m3u8</button><button data-act="crexp" data-k="text" ${qa + qb ? "" : "disabled"}>Copy as text</button>${navigator.share ? `<button data-act="crexp" data-k="share" ${qa + qb ? "" : "disabled"}>Share…</button>` : ""}</div>
+      <div class="mut" style="font-size:11px">Queue A: ${qa} · Queue B: ${qb} songs</div>
+      <h4 style="margin:12px 0 4px">Import a crate</h4>
+      <div class="mut" style="font-size:11px">AudioVerse crate (.json), .m3u/.m3u8, a Spotify playlist CSV (e.g. from Exportify), or paste one song per line as "Artist - Title".</div>
+      <input type="file" id="crFile" accept=".json,.m3u,.m3u8,.txt,.csv,application/json,audio/x-mpegurl,text/plain,text/csv" style="margin-top:6px">
+      <textarea id="crText" rows="5" maxlength="400000" placeholder="Usher - Nice & Slow&#10;Method Man - All I Need" style="width:100%;margin-top:6px"></textarea>
+      <div class="row"><button class="pri" data-act="crimp">Match to my music</button><span class="warn" id="crErr"></span></div>
+      <div id="crResult"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:8px"><button data-act="close">Close</button></div>`);
+  },
+  showResult(){
+    const r = CRATE.last; if (!r) return; const got = r.m.filter(x => x.song), miss = r.m.filter(x => !x.song);
+    $("#crResult").innerHTML = `<h4 style="margin:10px 0 4px">${esc(r.name || "Imported crate")}: ${got.length} of ${r.m.length} found in your music</h4>
+      ${got.length ? `<div class="row" style="flex-wrap:wrap"><button data-act="crload" data-k="0">All → Queue A</button><button data-act="crload" data-k="1">All → Queue B</button><button data-act="crload" data-k="split">Split A / B</button><button data-act="crsave">Save as playlist</button></div>` : ""}
+      <div class="list" style="max-height:220px;overflow:auto;margin-top:6px">${r.m.map(x => `<div class="item"><div class="grow"><div class="t">${x.song ? "✓" : "✗"} ${esc(x.t.title)}</div><div class="d">${esc(x.t.artist)}${x.song && x.how !== "exact" ? ` · matched: ${esc(x.song.artist)} – ${esc(x.song.title)}` : ""}${x.t.deck ? " · deck " + x.t.deck : ""}</div></div>${x.song ? "" : `<a class="link" target="_blank" rel="noopener noreferrer" href="https://open.spotify.com/search/${encodeURIComponent((x.t.artist + " " + x.t.title).trim())}">Spotify</a>`}</div>`).join("")}</div>
+      ${miss.length ? `<div class="row"><span class="mut grow" style="font-size:11px">${miss.length} not in your music: add the files, or play them from Spotify in djay.</span><button data-act="crmiss">Copy missing</button></div>` : ""}
+      ${r.skipped ? `<div class="mut" style="font-size:11px">${r.skipped} bare links skipped (a link alone has no song name).</div>` : ""}`;
+  },
+  async act(a, k){
+    const name = ($("#crName")?.value || "My crate").trim().slice(0, 60) || "My crate"; S.dj.crateName = name;
+    if (a === "crexp") {
+      const tracks = [...CRATE.fromItems(S.dj.queues[0], "A"), ...CRATE.fromItems(S.dj.queues[1], "B")];
+      if (k === "json") CRATE.download(name, ".avcrate.json", CRATE.toJSON(name, tracks), "application/json");
+      else if (k === "m3u") CRATE.download(name, ".m3u8", CRATE.toM3U(name, tracks), "audio/x-mpegurl");
+      else if (k === "text") { try { await navigator.clipboard.writeText(CRATE.toText(name, tracks)); DJ.msg("Crate copied as text"); } catch { DJ.msg("Couldn't copy"); } }
+      else if (k === "share") { const f = new File([CRATE.toJSON(name, tracks)], CRATE.fileName(name, ".avcrate.json"), { type: "application/json" });
+        try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: name }); else await navigator.share({ title: name, text: CRATE.toText(name, tracks) }); } catch {} }
+      return;
+    }
+    if (a === "crimp") {
+      const f = $("#crFile").files[0]; let text = $("#crText").value, nm = "";
+      if (f) { if (f.size > 4 * 1024 * 1024) { $("#crErr").textContent = "That file is too large for a crate (4 MB max)."; return; } text = await f.text(); nm = f.name.replace(/\.(avcrate\.json|json|m3u8?|txt|csv)$/i, ""); }
+      const p = CRATE.parse(text, nm); if (p.error || !p.tracks.length) { $("#crErr").textContent = p.error || "No songs found. Use one \"Artist - Title\" per line."; return; }
+      $("#crErr").textContent = ""; CRATE.last = { name: p.name || nm || "Imported crate", m: CRATE.match(p.tracks), skipped: p.skipped || 0 }; CRATE.showResult(); return;
+    }
+    const r = CRATE.last; if (!r) return; const got = r.m.filter(x => x.song);
+    if (a === "crload") {
+      got.forEach((x, i) => { const n = k === "split" ? (x.t.deck ? (x.t.deck === "B" ? 1 : 0) : i % 2) : +k; S.dj.queues[n].push(songItem(x.song)); });
+      DJX.listSig = ""; DJ.msg(`Loaded ${got.length} songs from "${r.name}"`); modal(""); return;
+    }
+    if (a === "crsave") { S.playlists.push({ id: Date.now(), name: (r.name || "Imported crate").slice(0, 40), items: got.map(x => toEntry(songItem(x.song))) }); savePlaylists(); DJ.msg(`Saved playlist "${r.name}"`); modal(""); return; }
+    if (a === "crmiss") { try { await navigator.clipboard.writeText(CRATE.toText(r.name + " (missing)", r.m.filter(x => !x.song).map(x => x.t))); DJ.msg("Missing songs copied"); } catch {} }
   }
 };
