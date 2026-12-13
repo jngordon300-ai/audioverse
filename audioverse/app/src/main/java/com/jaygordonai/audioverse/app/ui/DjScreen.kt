@@ -90,6 +90,8 @@ private val DeckBlue = Color(0xFF4FA3FF)
 private val DeckRed = Color(0xFFFF5C7A)
 private val Bass = Color(0xFF3D7BFF)
 private val Panel2 = Color(0xFF121418)
+private val MixIn = Color(0xFF7BD88F)
+private val MixOut = Color(0xFFFF5C7A)
 private val CueColors = listOf(
     Color(0xFFFF4D4D), Color(0xFFFF9F1C), Color(0xFFFFE14D), Color(0xFF5BE37D),
     Color(0xFF34D2E0), Color(0xFF4F7BFF), Color(0xFFB36BFF), Color(0xFFFF6BD6)
@@ -105,6 +107,7 @@ fun DjScreen(s: PlayerUi, vm: DjViewModel, onImmersive: (Boolean) -> Unit = {}, 
     val d by vm.ui.collectAsStateWithLifecycle()
     var drawer by remember { mutableStateOf<String?>(null) } // "BROWSER" | "SAMPLER"
     var target by remember { mutableStateOf(DeckId.A) } // deck the browser loads to
+    var mixEdit by remember { mutableStateOf<DeckId?>(null) }
     val activity = LocalContext.current as? Activity
     val view = LocalView.current
 
@@ -126,24 +129,31 @@ fun DjScreen(s: PlayerUi, vm: DjViewModel, onImmersive: (Boolean) -> Unit = {}, 
         onDispose { view.keepScreenOn = false }
     }
     LaunchedEffect(d.message) { if (d.message != null) { kotlinx.coroutines.delay(3000); vm.clearMessage() } }
-    BackHandler { if (drawer != null) drawer = null else onExit() }
+    BackHandler { if (mixEdit != null) mixEdit = null else if (drawer != null) drawer = null else onExit() }
 
     Box(Modifier.fillMaxSize().background(AV.Ground).windowInsetsPadding(WindowInsets.displayCutout)) {
         Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TopBar(d, drawer, onExit = onExit, onDrawer = { drawer = if (drawer == it) null else it; if (it == "SAMPLER") vm.warmSampler() }, onClearCues = vm::toggleClearCues, onAutopilot = vm::toggleAutopilot)
+            TopBar(d, drawer, onExit = onExit, onDrawer = { drawer = if (drawer == it) null else it; if (it == "SAMPLER") vm.warmSampler() }, onClearCues = vm::toggleClearCues, onAutopilot = vm::toggleAutopilot, onProgram = vm::toggleProgram)
             WaveLane(d.a, DeckId.A, Modifier.fillMaxWidth().height(40.dp))
             WaveLane(d.b, DeckId.B, Modifier.fillMaxWidth().height(40.dp))
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DeckPanel(d.a, DeckId.A, d.clearCues, vm, Modifier.weight(1f).fillMaxHeight()) { target = DeckId.A; drawer = "BROWSER" }
+                DeckPanel(d.a, DeckId.A, d.clearCues, vm, Modifier.weight(1f).fillMaxHeight(), onMixEdit = { mixEdit = DeckId.A }) { target = DeckId.A; drawer = "BROWSER" }
                 MixerPanel(d, vm, Modifier.weight(0.95f).fillMaxHeight())
-                DeckPanel(d.b, DeckId.B, d.clearCues, vm, Modifier.weight(1f).fillMaxHeight()) { target = DeckId.B; drawer = "BROWSER" }
+                DeckPanel(d.b, DeckId.B, d.clearCues, vm, Modifier.weight(1f).fillMaxHeight(), onMixEdit = { mixEdit = DeckId.B }) { target = DeckId.B; drawer = "BROWSER" }
             }
         }
         if (drawer != null) {
             Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { drawer = null })
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f)) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (drawer == "CRATES") 0.9f else 0.62f)) {
                 if (drawer == "BROWSER") BrowserPanel(s, d, vm, target, onTarget = { target = it }, onLoad = { id, t -> vm.load(id, t); drawer = null })
+                else if (drawer == "CRATES") CratePanel(s.tracks, d, vm, onClose = { drawer = null })
                 else SamplerPanel(d.samplerVolume, onPad = vm::pad, onVolume = vm::setSamplerVolume)
+            }
+        }
+        mixEdit?.let { me ->
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { mixEdit = null })
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.6f)) {
+                MixEditPanel(if (me == DeckId.A) d.a else d.b, me, d, vm, onClose = { mixEdit = null })
             }
         }
     }
@@ -152,7 +162,7 @@ fun DjScreen(s: PlayerUi, vm: DjViewModel, onImmersive: (Boolean) -> Unit = {}, 
 // ---------------------------------------------------------------- Top bar
 
 @Composable
-private fun TopBar(d: DjUi, drawer: String?, onExit: () -> Unit, onDrawer: (String) -> Unit, onClearCues: () -> Unit, onAutopilot: () -> Unit) {
+private fun TopBar(d: DjUi, drawer: String?, onExit: () -> Unit, onDrawer: (String) -> Unit, onClearCues: () -> Unit, onAutopilot: () -> Unit, onProgram: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Pill("‹ EXIT", AV.TextMuted, onClick = onExit)
         Text("AUDIOVERSE DJ", color = AV.Amber, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp)
@@ -161,9 +171,11 @@ private fun TopBar(d: DjUi, drawer: String?, onExit: () -> Unit, onDrawer: (Stri
             if (msg != null) Text(msg, color = AV.Warn, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             else if (d.a.limiting || d.b.limiting) Text("LIMITER ACTIVE", color = AV.Warn, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        Pill(if (d.clearCues) "DELETE CUES: ON" else "DELETE CUES", if (d.clearCues) AV.Warn else AV.TextMuted, onClick = onClearCues)
+        Pill(if (d.clearCues) "DEL CUES: ON" else "DEL CUES", if (d.clearCues) AV.Warn else AV.TextMuted, onClick = onClearCues)
+        Pill("CRATES", if (drawer == "CRATES") AV.Amber else AV.Text, onClick = { onDrawer("CRATES") })
         Pill("BROWSER", if (drawer == "BROWSER") AV.Amber else AV.Text, onClick = { onDrawer("BROWSER") })
         Pill("SAMPLER", if (drawer == "SAMPLER") AV.Amber else AV.Text, onClick = { onDrawer("SAMPLER") })
+        Pill(if (d.program) "MIX PROG ON" else "MIX PROG", MixOut, active = d.program, onClick = onProgram)
         Pill(if (d.autopilot) "AUTOPILOT ON" else "AUTOPILOT", AV.Good, active = d.autopilot, onClick = onAutopilot)
     }
 }
@@ -227,6 +239,8 @@ private fun WaveLane(deck: DeckUi, id: DeckId, modifier: Modifier) {
             }
             // hot cues
             deck.cues.forEachIndexed { i, c -> if (c != null) { val x = xOf(c.toFloat()); drawLine(CueColors[i], Offset(x, 0f), Offset(x, h), strokeWidth = 3f) } }
+            deck.mixIn?.let { val x = xOf(it.toFloat()); drawLine(MixIn, Offset(x, 0f), Offset(x, h), strokeWidth = 5f) }
+            deck.mixOut?.let { val x = xOf(it.toFloat()); drawLine(MixOut, Offset(x, 0f), Offset(x, h), strokeWidth = 5f) }
             // playhead
             drawLine(color, Offset(w / 2, 0f), Offset(w / 2, h), strokeWidth = 3f)
         }
@@ -245,7 +259,7 @@ private fun WaveLane(deck: DeckUi, id: DeckId, modifier: Modifier) {
 // ---------------------------------------------------------------- Deck
 
 @Composable
-private fun DeckPanel(deck: DeckUi, id: DeckId, clearCues: Boolean, vm: DjViewModel, modifier: Modifier, onLoad: () -> Unit) {
+private fun DeckPanel(deck: DeckUi, id: DeckId, clearCues: Boolean, vm: DjViewModel, modifier: Modifier, onMixEdit: () -> Unit, onLoad: () -> Unit) {
     val color = deckColor(id)
     Column(
         modifier.clip(RoundedCornerShape(10.dp)).background(AV.Surface).border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(10.dp)).padding(6.dp),
@@ -289,6 +303,12 @@ private fun DeckPanel(deck: DeckUi, id: DeckId, clearCues: Boolean, vm: DjViewMo
                 description = "Deck ${id.name} tempo"
             )
             if (mirror) Transport(deck, id, vm, color)
+        }
+        // Mix points
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pill("MIX IN " + (deck.mixIn?.let { com.jaygordonai.audioverse.app.dj.Crates.formatTime(it) } ?: "start"), MixIn, active = deck.mixIn != null, onClick = { vm.setMix(id, false) }, modifier = Modifier.weight(1f))
+            Pill("MIX OUT " + (deck.mixOut?.let { com.jaygordonai.audioverse.app.dj.Crates.formatTime(it) } ?: "--:--"), MixOut, active = deck.mixOut != null, onClick = { vm.setMix(id, true) }, modifier = Modifier.weight(1f))
+            Pill("⏱", AV.Text, onClick = onMixEdit)
         }
         // Hot cues
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -364,6 +384,8 @@ private fun Overview(deck: DeckUi, color: Color, onSeek: (Float) -> Unit) {
             drawRect(color.copy(alpha = 0.25f), size = Size(x, h))
             drawLine(Color.White, Offset(x, 0f), Offset(x, h), strokeWidth = 2f)
             deck.cues.forEachIndexed { i, c -> if (c != null) { val cx = c.toFloat() / deck.durationMs * w; drawLine(CueColors[i], Offset(cx, 0f), Offset(cx, h * 0.4f), strokeWidth = 3f) } }
+            deck.mixIn?.let { val cx = it.toFloat() / deck.durationMs * w; drawLine(MixIn, Offset(cx, 0f), Offset(cx, h), strokeWidth = 3f) }
+            deck.mixOut?.let { val cx = it.toFloat() / deck.durationMs * w; drawLine(MixOut, Offset(cx, 0f), Offset(cx, h), strokeWidth = 3f) }
         }
     }
 }

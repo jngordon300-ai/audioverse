@@ -65,7 +65,10 @@ data class DeckUi(
     val vinyl: Boolean = true,
     val scratching: Boolean = false,
     /** Songs lined up for this deck (autopilot plays them, alternating with the other deck). */
-    val queue: List<Track> = emptyList()
+    val queue: List<Track> = emptyList(),
+    // ---- mix program: where this song starts when mixed in / when it hands over to the other deck
+    val mixIn: Long? = null,
+    val mixOut: Long? = null
 ) {
     /** BPM as heard (after the tempo slider). */
     val liveBpm: Float get() = bpm * tempo
@@ -83,7 +86,12 @@ data class DjUi(
     val clearCues: Boolean = false,
     val message: String? = null,
     /** Autopilot: blends to the other deck near the end of each song and refills from the queues. */
-    val autopilot: Boolean = false
+    val autopilot: Boolean = false,
+    /** Mix program: at a song's MIX OUT the other deck starts at its MIX IN and the crossfade runs. */
+    val program: Boolean = false,
+    /** With no MIX IN: start from hot cue 1 (true) or the beginning (false). */
+    val startAtCue: Boolean = false,
+    val syncOnMix: Boolean = true
 ) {
     val anyPlaying: Boolean get() = a.isPlaying || b.isPlaying
 }
@@ -158,10 +166,12 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<DjUi> = _ui.asStateFlow()
     private var fadeJob: Job? = null
     private val cuePrefs = app.getSharedPreferences("audioverse_dj_cues", android.content.Context.MODE_PRIVATE)
+    private val mixPrefs = app.getSharedPreferences("audioverse_dj_mix", android.content.Context.MODE_PRIVATE)
     private val sampler: Sampler by lazy { Sampler(ctx) }
     @Volatile private var samplerUsed = false
 
     private inner class Deck(val id: DeckId) {
+        var mixFired = false
         val dsp = AudiophileDspProcessor()
         val fx = DjFxProcessor()
         val backend = Media3Backend(
@@ -239,7 +249,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
-                autopilotTick()
+                if (!programTick()) autopilotTick()
                 delay(50)
             }
         }
@@ -277,10 +287,12 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 .build()
         )
         d.player.prepare()
+        d.mixFired = false
         d.edit {
             it.copy(
                 track = t, error = null, positionMs = 0, waveform = null, bpm = 0f, firstBeatMs = 0,
-                scratching = false, cues = loadCues(t), loopIn = null, loopOut = null, loopActive = false, analyzing = !t.live
+                scratching = false, cues = loadCues(t), loopIn = null, loopOut = null, loopActive = false, analyzing = !t.live,
+                mixIn = loadMix(t).first, mixOut = loadMix(t).second
             )
         }
         d.applySound()
@@ -512,14 +524,108 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         if (nxt.player.isPlaying || n.analyzing) return
         autopilotBusy = true
         // match tempo when both BPMs are known, start at hot cue 1 (or the top), then blend
-        if (n.bpm > 0 && l.bpm > 0) DjMath.syncTempo(n.bpm, l.liveBpm)?.let { applyTempo(nxt.id, it) }
-        nxt.player.seekTo(n.cues.firstOrNull() ?: 0L)
+        if (s.syncOnMix && n.bpm > 0 && l.bpm > 0) DjMath.syncTempo(n.bpm, l.liveBpm)?.let { applyTempo(nxt.id, it) }
+        nxt.player.seekTo(startPoint(n))
         autoFade(nxt.id)
         viewModelScope.launch {
             delay(s.fadeSeconds * 1000L + 400)
             refill(live) // the deck that just faded out loads its next song
             autopilotBusy = false
         }
+    }
+
+    // ---------------- Mix program ----------------
+
+    private fun mixKey(t: Track) = "mix_" + t.id
+    private fun loadMix(t: Track): Pair<Long?, Long?> {
+        val raw = mixPrefs.getString(mixKey(t), null) ?: return null to null
+        val p = raw.split(',')
+        return p.getOrNull(0)?.toLongOrNull()?.takeIf { it >= 0 } to p.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 }
+    }
+    private fun saveMix(t: Track, mixIn: Long?, mixOut: Long?) {
+        if (mixIn == null && mixOut == null) mixPrefs.edit().remove(mixKey(t)).apply()
+        else mixPrefs.edit().putString(mixKey(t), "${mixIn ?: ""},${mixOut ?: ""}").apply()
+    }
+    fun mixPointsFor(t: Track): Pair<Long?, Long?> = loadMix(t)
+
+    /** Tap: set at the playhead; tap again within ½ s of it (or with DELETE CUES on) clears. [ms] sets an exact time (null clears). */
+    fun setMix(id: DeckId, out: Boolean, ms: Long? = -1L) {
+        val d = deck(id); val s = d.state(); val t = s.track ?: return
+        if (t.live) { _ui.update { it.copy(message = "Live streams have no mix points") }; return }
+        val dur = s.durationMs
+        val cur = if (out) s.mixOut else s.mixIn
+        val pos = d.player.currentPosition
+        var v: Long? = if (ms == -1L) {
+            if (_ui.value.clearCues || (cur != null && kotlin.math.abs(cur - pos) < 500)) null else pos
+        } else ms
+        if (v != null && dur > 0) v = v.coerceIn(0, (dur - 500).coerceAtLeast(0))
+        d.mixFired = false
+        d.edit { if (out) it.copy(mixOut = v) else it.copy(mixIn = v) }
+        val ns = d.state(); saveMix(t, ns.mixIn, ns.mixOut)
+        val label = if (out) "MIX OUT" else "MIX IN"
+        _ui.update { it.copy(message = if (v == null) "Deck ${id.name}: $label cleared" else "Deck ${id.name}: $label at ${Crates.formatTime(v)}") }
+    }
+
+    fun toggleProgram() {
+        val on = !_ui.value.program
+        _ui.update { it.copy(program = on, message = if (on) "MIX PROGRAM armed: set MIX OUT on the playing song" else "MIX PROGRAM off") }
+    }
+    fun setMixOptions(startAtCue: Boolean, syncOnMix: Boolean) = _ui.update { it.copy(startAtCue = startAtCue, syncOnMix = syncOnMix) }
+
+    private fun startPoint(n: DeckUi): Long = n.mixIn ?: if (_ui.value.startAtCue) (n.cues.firstOrNull { it != null } ?: 0L) else 0L
+
+    /** True while a song with a MIX OUT is playing (so the end-of-song autopilot stays out of the way). */
+    private fun programTick(): Boolean {
+        val s = _ui.value
+        if (!s.program || s.fading || autopilotBusy) return false
+        val live = listOf(deckA, deckB).firstOrNull { it.player.isPlaying && it.state().mixOut != null && it.state().track?.live == false } ?: return false
+        val l = live.state(); val out = l.mixOut ?: return false
+        val pos = live.player.currentPosition
+        if (pos < out - 300) { live.mixFired = false; return true }
+        if (live.mixFired || pos > out + 3000) return true
+        val nxt = other(live.id); val n = nxt.state()
+        if (!nxt.player.isPlaying && s.autopilot && (n.track == null || n.track.live || nxt.player.playbackState == Player.STATE_ENDED)) { refill(nxt.id); return true }
+        if (nxt.player.isPlaying || n.track == null || n.track.live || n.analyzing) return true
+        live.mixFired = true; autopilotBusy = true
+        if (s.syncOnMix && n.bpm > 0 && l.bpm > 0) DjMath.syncTempo(n.bpm, l.liveBpm)?.let { applyTempo(nxt.id, it) }
+        val st = startPoint(n)
+        nxt.player.seekTo(st)
+        _ui.update { it.copy(message = "MIX PROGRAM: ${live.id.name} → ${nxt.id.name} from ${Crates.formatTime(st)}") }
+        autoFade(nxt.id)
+        viewModelScope.launch {
+            delay(s.fadeSeconds * 1000L + 400)
+            if (_ui.value.autopilot) refill(live.id)
+            autopilotBusy = false
+        }
+        return true
+    }
+
+    // ---------------- Crates ----------------
+
+    /** Queue A then Queue B as crate tracks (with saved mix points). */
+    fun crateTracks(): List<CrateTrack> {
+        fun conv(q: List<Track>, deck: String) = q.filter { !it.live }.map { t ->
+            val (mi, mo) = loadMix(t)
+            CrateTrack(t.title, t.artist, t.album, t.durationMs.coerceAtLeast(0), deck, mi, mo)
+        }
+        return conv(_ui.value.a.queue, "A") + conv(_ui.value.b.queue, "B")
+    }
+
+    /** mode: "A", "B" or "SPLIT". Saved mix points from the crate are applied to songs that have none. */
+    fun loadCrate(matches: List<CrateMatch<Track>>, mode: String, name: String) {
+        val got = matches.filter { it.song != null }
+        for (m in got) {
+            val t = m.song!!
+            if ((m.t.mixIn != null || m.t.mixOut != null) && loadMix(t) == (null to null)) saveMix(t, m.t.mixIn, m.t.mixOut)
+        }
+        val a = ArrayList<Track>(); val b = ArrayList<Track>()
+        got.forEachIndexed { i, m ->
+            val dest = when (mode) { "A" -> DeckId.A; "B" -> DeckId.B; else -> Crates.splitDeck(m.t, i) }
+            (if (dest == DeckId.A) a else b).add(m.song!!)
+        }
+        if (a.isNotEmpty()) deckA.edit { it.copy(queue = it.queue + a) }
+        if (b.isNotEmpty()) deckB.edit { it.copy(queue = it.queue + b) }
+        _ui.update { it.copy(message = "Loaded ${got.size} songs from \"$name\"") }
     }
 
     // ---------------- Mixer ----------------
