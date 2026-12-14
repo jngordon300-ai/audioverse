@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.jaygordonai.audioverse.app.capture.CaptureEngine.attach(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -87,6 +88,12 @@ class MainActivity : ComponentActivity() {
                     val text = i.getStringExtra(Intent.EXTRA_TEXT)
                     @Suppress("DEPRECATION") val stream = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                     when {
+                        // A shared X / Reddit / OK.ru / Dailymotion post goes to Library › Capture (confirmed there).
+                        !text.isNullOrBlank() && com.jaygordonai.audioverse.app.capture.CaptureRules.findIn(text) != null -> {
+                            com.jaygordonai.audioverse.app.capture.CaptureEngine.sharedLink.value = com.jaygordonai.audioverse.app.capture.CaptureRules.findIn(text)
+                            playerVm.setLibTab(com.jaygordonai.audioverse.app.player.LibTab.CAPTURE); playerVm.show(com.jaygordonai.audioverse.app.player.Screen.LIBRARY)
+                            return
+                        }
                         !text.isNullOrBlank() -> iptvVm.offerImport(text, i.getStringExtra(Intent.EXTRA_SUBJECT) ?: "Shared list")
                         stream != null && stream.scheme == "content" -> iptvVm.offerImportFrom(stream, displayName(stream))
                         else -> return

@@ -211,6 +211,10 @@ private fun LibraryScreen(s: PlayerUi, vm: PlayerViewModel, onGrant: () -> Unit,
         )
         Spacer(Modifier.height(10.dp))
         ChipRow(LibTab.entries.map { it.name to it.label }, s.libTab.name) { vm.setLibTab(LibTab.valueOf(it)) }
+        if (s.libTab == LibTab.CAPTURE) {
+            CaptureScreen(onPlayAudio = { uri, name -> vm.playExternal(uri, name) }, onOpenVideo = onOpenVideo)
+            return@Column
+        }
         if (s.libTab == LibTab.FILES) {
             FilesScreen(
                 androidx.lifecycle.viewmodel.compose.viewModel<com.jaygordonai.audioverse.app.files.FilesViewModel>(),

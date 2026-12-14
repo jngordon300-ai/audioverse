@@ -12,9 +12,11 @@ android {
         applicationId = "com.jaygordonai.audioverse"
         minSdk = 29
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.20.0-alpha"
+        versionCode = 38
+        versionName = "0.21.0-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Media Capture bundles Python + yt-dlp + FFmpeg per CPU type: phones (arm64), older Onn / Google TV boxes (armv7), emulator (x86_64).
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     signingConfigs {
@@ -43,6 +45,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // youtubedl-android unpacks its Python/FFmpeg from native-library zips, so they must be extracted at install.
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
@@ -68,6 +72,9 @@ dependencies {
     implementation(libs.media3.transformer)
     implementation(libs.media3.ui)
     implementation(libs.kotlinx.coroutines.android)
+    // Media Capture: yt-dlp + Python + FFmpeg for Android (github.com/yausername/youtubedl-android, Maven Central)
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
