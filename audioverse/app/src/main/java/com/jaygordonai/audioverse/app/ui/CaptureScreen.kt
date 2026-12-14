@@ -73,10 +73,10 @@ fun CaptureScreen(onPlayAudio: (Uri, String) -> Unit, onOpenVideo: (Uri, String)
     LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Share a post to AudioVerse from X, Reddit or your browser, or paste its link.", color = AV.TextMuted, fontSize = 13.sp)
+                Text("Share a video or playlist to AudioVerse from YouTube, X, Reddit, Rumble or your browser, or paste its link. Spotify can't be saved (DRM).", color = AV.TextMuted, fontSize = 13.sp)
                 OutlinedTextField(
                     value = link, onValueChange = { link = it.take(2000); err = null }, singleLine = true,
-                    placeholder = { Text("https://x.com/…/status/…  ·  ok.ru/video/…") },
+                    placeholder = { Text("youtu.be/…  ·  rumble.com/v…  ·  ok.ru/video/…") },
                     trailingIcon = {
                         TextButton(onClick = { clip.getText()?.text?.let { t -> link = (CaptureRules.findIn(t) ?: t.trim()).take(2000) } }) { Text("Paste", color = AV.Amber, fontSize = 12.sp) }
                     },

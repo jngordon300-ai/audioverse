@@ -30,6 +30,7 @@ data class CaptureJob(
     val id: String,
     val url: String,
     val label: String,
+    val playlist: Boolean = false,
     val audio: Boolean,
     val format: String,
     val state: CaptureState = CaptureState.QUEUED,
@@ -89,11 +90,12 @@ object CaptureEngine {
     /** Returns an error message, or null when the job was queued. */
     fun add(raw: String, audio: Boolean, format: String, authorized: Boolean): String? {
         if (!authorized) return "Confirm you own this media or have permission to download it."
-        val url = CaptureRules.clean(raw) ?: return "Only public X, Reddit, OK.ru or Dailymotion post/video links are supported."
+        val link = CaptureRules.normalize(raw) ?: return CaptureRules.refusal(raw)
+        val url = link.url
         if (!CaptureRules.validFormat(audio, format)) return "Choose a format."
         if (_jobs.value.count { it.active } >= 20) return "The queue is full. Wait for some jobs to finish."
-        val label = url.removePrefix("https://").take(80)
-        val job = CaptureJob(UUID.randomUUID().toString().replace("-", ""), url, label, audio, format)
+        val label = (if (link.playlist) "Playlist · " else "") + url.removePrefix("https://").removePrefix("www.").take(80)
+        val job = CaptureJob(UUID.randomUUID().toString().replace("-", ""), url, label, link.playlist, audio, format)
         _jobs.update { (it + job).takeLast(100) }
         queue.trySend(job.id)
         CaptureService.start(app)
@@ -143,19 +145,31 @@ object CaptureEngine {
             if (StatFs(dir.path).availableBytes < CaptureRules.MIN_FREE_BYTES) error("Less than 2 GB free on the phone. Free up space, then Retry.")
             set(id) { it.copy(message = "Starting") }
             val req = YoutubeDLRequest(j.url)
-            for ((k, v) in CaptureRules.options(j.audio, j.format, File(dir, "%(title).120B_%(id)s.%(ext)s").path)) {
+            for ((k, v) in CaptureRules.options(j.audio, j.format, dir.path, j.playlist)) {
                 if (v == null) req.addOption(k) else req.addOption(k, v)
             }
-            YoutubeDL.getInstance().execute(req, id, false) { p, _, _ ->
-                if (p >= 0f) set(id) { it.copy(progress = (p / 100f).coerceIn(0f, 0.99f), message = "Downloading ${p.toInt()}%") }
+            var item = ""
+            try {
+                YoutubeDL.getInstance().execute(req, id, false) { p, _, line ->
+                    Regex("""Downloading item (\d+) of (\d+)""").find(line)?.let { m -> item = "Item ${m.groupValues[1]} of ${m.groupValues[2]} · " }
+                    if (p >= 0f) set(id) { it.copy(progress = (p / 100f).coerceIn(0f, 0.99f), message = "${item}Downloading ${p.toInt()}%") }
+                }
+            } catch (e: YoutubeDLException) {
+                // A playlist with a few unavailable videos still saves the rest.
+                if (!j.playlist || dir.listFiles()?.none { it.isFile && !it.name.endsWith(".part") } != false) throw e
             }
             if (job(id)?.state == CaptureState.CANCELLED || job(id)?.message == "Cancelling…") throw YoutubeDL.CanceledException()
             set(id) { it.copy(message = "Saving", progress = 0.99f) }
-            val out = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }?.maxByOrNull { it.length() }
-                ?: error("No complete file was produced.")
-            val uri = export(out, j.audio)
-            set(id) { it.copy(state = CaptureState.DONE, progress = 1f, message = "Saved to " + (if (j.audio) "Music" else "Download") + "/AudioVerse Capture",
-                outputUri = uri, outputName = out.name, mime = CaptureRules.mimeFor(out.extension)) }
+            val outs = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }?.sortedBy { it.name }.orEmpty()
+            if (outs.isEmpty()) error("No complete file was produced.")
+            var first: Uri? = null
+            outs.forEachIndexed { i, f ->
+                if (outs.size > 1) set(id) { it.copy(message = "Saving ${i + 1} of ${outs.size}") }
+                val u = export(f, j.audio); if (first == null) first = u; f.delete()
+            }
+            val where = (if (j.audio) "Music" else "Download") + "/AudioVerse Capture"
+            set(id) { it.copy(state = CaptureState.DONE, progress = 1f, message = if (outs.size > 1) "Saved ${outs.size} files to $where" else "Saved to $where",
+                outputUri = first, outputName = outs.first().name, mime = CaptureRules.mimeFor(outs.first().extension)) }
         } catch (e: YoutubeDL.CanceledException) {
             set(id) { it.copy(state = CaptureState.CANCELLED, message = "Cancelled") }
         } catch (e: YoutubeDLException) {

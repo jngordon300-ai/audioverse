@@ -12,11 +12,10 @@ android {
         applicationId = "com.jaygordonai.audioverse"
         minSdk = 29
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.21.0-alpha"
+        versionCode = 39
+        versionName = "0.21.1-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Media Capture bundles Python + yt-dlp + FFmpeg per CPU type: phones (arm64), older Onn / Google TV boxes (armv7), emulator (x86_64).
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     signingConfigs {
@@ -47,6 +46,8 @@ android {
     buildFeatures { compose = true }
     // youtubedl-android unpacks its Python/FFmpeg from native-library zips, so they must be extracted at install.
     packaging { jniLibs { useLegacyPackaging = true } }
+    // One APK per CPU type keeps the phone download small (arm64 = Galaxy phones; armeabi-v7a = older Onn boxes; x86_64 = emulator).
+    splits { abi { isEnable = true; reset(); include("arm64-v8a", "armeabi-v7a", "x86_64"); isUniversalApk = false } }
 }
 
 dependencies {
