@@ -71,5 +71,5 @@ object CaptureRules {
         else -> "application/octet-stream"
     }
 
-    fun title(fileName: String) = fileName.substringBeforeLast('.').replace(Regex("_[A-Za-z0-9_-]{4,20}$"), "").replace('_', ' ').trim().ifEmpty { fileName }
+    fun title(fileName: String) = fileName.substringBeforeLast('.').replace(Regex("_[A-Za-z0-9-]{4,20}$"), "").replace('_', ' ').trim().ifEmpty { fileName }
 }
