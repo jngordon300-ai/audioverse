@@ -35,11 +35,26 @@ object TabloDirect {
     data class Guide(val channels: List<Channel>, val programs: Map<String, List<Program>>, val fetchedAt: Long, val fromCache: Boolean)
 
     private val http = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+    /** Short connect timeout for trying each saved address in turn. */
+    private val probe = http.newBuilder().connectTimeout(2500, TimeUnit.MILLISECONDS).readTimeout(8, TimeUnit.SECONDS).build()
 
     private fun prefs(c: Context) = c.getSharedPreferences("audioverse_tablo", Context.MODE_PRIVATE)
-    /** "host" or "host:port" of the Mac running Tablo2Plex (a private address). */
-    fun host(c: Context): String? = prefs(c).getString("host", null)
-    fun setHost(c: Context, h: String?) = prefs(c).edit().putString("host", h?.trim()?.takeIf { it.isNotEmpty() }).apply()
+    /**
+     * Addresses of the Mac running Tablo2Plex ("host" or "host:port"; private only), tried in order with the
+     * last one that worked first. A Mac on two home routers plus Tailscale has three, e.g. Google Wifi, the ISP router, Tailscale.
+     */
+    fun hosts(c: Context): List<String> {
+        val p = prefs(c)
+        val list = (p.getString("hosts", null) ?: p.getString("host", null) ?: "").split('\n', ',', ' ').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val last = p.getString("last_ok", null)
+        return if (last != null && last in list) listOf(last) + (list - last) else list
+    }
+    fun host(c: Context): String? = hosts(c).firstOrNull()
+    fun setHosts(c: Context, list: List<String>) = prefs(c).edit().putString("hosts", list.joinToString("\n").ifEmpty { null }).remove("host").remove("last_ok").apply()
+    fun setHost(c: Context, h: String?) = setHosts(c, listOfNotNull(h?.trim()?.takeIf { it.isNotEmpty() }))
+    private fun markWorking(c: Context, h: String) = prefs(c).edit().putString("last_ok", h).apply()
+    /** The address that answered last (shown on screen). */
+    fun lastWorking(c: Context): String? = prefs(c).getString("last_ok", null)
 
     /** Only private / Tailscale addresses: port 8181 has no password and must never be used over the internet. */
     fun isPrivate(host: String): Boolean {
@@ -130,7 +145,7 @@ object TabloDirect {
         return out.mapValues { (_, v) -> v.sortedBy { it.start } }
     }
 
-    private fun get(url: String, max: Long): String = http.newCall(Request.Builder().url(url).header("User-Agent", "AudioVerse").build()).execute().use { r ->
+    private fun get(url: String, max: Long, client: OkHttpClient = http): String = client.newCall(Request.Builder().url(url).header("User-Agent", "AudioVerse").build()).execute().use { r ->
         if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
         val b = r.body ?: throw IOException("empty")
         if (b.contentLength() > max) throw IOException("too large")
@@ -141,12 +156,22 @@ object TabloDirect {
 
     /** Lineup + 12 hours of guide. Falls back to the cached copy when the Mac can't be reached. */
     fun load(c: Context, hoursAhead: Int = 12): Guide {
-        val h = host(c) ?: throw IOException("Set the Tablo2Plex address first (your Mac Mini's home or Tailscale address).")
-        if (!isPrivate(h)) throw IOException("Tablo2Plex has no password, so AudioVerse only uses it on a home or Tailscale address.")
-        val base = base(h); val dir = cacheDir(c)
+        val all = hosts(c)
+        if (all.isEmpty()) throw IOException("Set the Tablo2Plex address first (your Mac Mini's home or Tailscale address).")
+        val list = all.filter { isPrivate(it) }
+        if (list.isEmpty()) throw IOException("Tablo2Plex has no password, so AudioVerse only uses it on a home or Tailscale address.")
+        val dir = cacheDir(c)
         val now = System.currentTimeMillis(); val from = now - 3_600_000L; val to = now + hoursAhead * 3_600_000L
+        var base = base(list.first())
         return try {
-            val lineupJson = get("$base/lineup.json", 4L * 1024 * 1024)
+            // Try each saved address; the first that answers wins and is tried first next time.
+            var lineupJson: String? = null
+            for (h in list) {
+                val b = base(h)
+                lineupJson = runCatching { get("$b/lineup.json", 4L * 1024 * 1024, probe) }.getOrNull()
+                if (lineupJson != null) { base = b; markWorking(c, h); break }
+            }
+            if (lineupJson == null) throw IOException("none")
             val ch = parseLineup(lineupJson, base)
             File(dir, "lineup.json").writeText(lineupJson)
             val guideFile = File(dir, "guide.xml")
@@ -156,7 +181,7 @@ object TabloDirect {
             Guide(ch, if (xml.isEmpty()) emptyMap() else parseGuide(xml, ch, from, to), now, fromCache = false)
         } catch (e: IOException) {
             val lj = File(dir, "lineup.json"); val gx = File(dir, "guide.xml")
-            if (!lj.exists()) throw IOException("Can't reach Tablo2Plex at $h. Is the Mac Mini on, and are you home or on Tailscale?")
+            if (!lj.exists()) throw IOException("Can't reach Tablo2Plex at " + list.joinToString(" or ") + ". Is the Mac Mini on, and are you home or on Tailscale?")
             val ch = parseLineup(lj.readText(), base)
             Guide(ch, if (gx.exists()) parseGuide(gx.readText(), ch, from, to) else emptyMap(), lj.lastModified(), fromCache = true)
         }

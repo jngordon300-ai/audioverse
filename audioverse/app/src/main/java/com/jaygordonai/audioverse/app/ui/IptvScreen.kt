@@ -250,15 +250,16 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
         )
     }
     if (tabloAddr) {
-        var addr by remember { mutableStateOf(vm.tabloHost() ?: vm.tabloSuggestion() ?: "") }
+        var addr by remember { mutableStateOf(vm.tabloHosts().ifEmpty { vm.tabloSuggestion() ?: "" }) }
         var err by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { tabloAddr = false },
-            title = { Text("Tablo2Plex address") },
+            title = { Text("Tablo2Plex addresses") },
             text = {
                 Column {
-                    Text("Your Mac Mini's home (192.168…) or Tailscale (100.…) address with port 8181. Tablo2Plex has no password, so AudioVerse never uses it over the internet.", fontSize = 13.sp)
-                    OutlinedTextField(addr, { addr = it.take(80); err = null }, singleLine = true, placeholder = { Text("192.168.1.20:8181") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), colors = fieldColors())
+                    Text("One per line: each home network's address for the Mac Mini, plus its Tailscale address, all with port 8181. AudioVerse tries them in order (the last one that worked first), so switching Wi-Fi needs no retyping. Tablo2Plex has no password, so internet addresses are refused.", fontSize = 13.sp)
+                    OutlinedTextField(addr, { addr = it.take(400); err = null }, singleLine = false, minLines = 3, placeholder = { Text("192.168.86.20:8181\n192.168.1.20:8181\n100.x.x.x:8181") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), colors = fieldColors())
+                    vm.tabloWorking()?.let { Text("Last connected: $it", color = AV.TextMuted, fontSize = 12.sp) }
                     err?.let { Text(it, color = AV.Warn, fontSize = 12.sp) }
                 }
             },

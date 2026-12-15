@@ -427,14 +427,21 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- Antenna · Tablo direct ----------------
 
     fun tabloHost(): String? = TabloDirect.host(ctx)
+    /** All saved addresses, one per line (for the Address dialog). */
+    fun tabloHosts(): String = TabloDirect.hosts(ctx).joinToString("\n")
+    fun tabloWorking(): String? = TabloDirect.lastWorking(ctx)
     /** Suggested address: the Mac's home-server address, on Tablo2Plex's port. */
     fun tabloSuggestion(): String? = com.jaygordonai.audioverse.app.server.HomeServer.homeHost(ctx)?.let { "$it:${TabloDirect.PORT}" }
-    /** Returns an error, or null when saved. Only home / Tailscale addresses are accepted (8181 has no password). */
+    /**
+     * Saves one or more addresses (one per line or comma-separated), tried in order.
+     * Returns an error, or null when saved. Only home / Tailscale addresses are accepted (8181 has no password).
+     */
     fun setTabloHost(raw: String): String? {
-        val h = raw.trim().removePrefix("http://").removePrefix("https://").substringBefore('/')
-        if (h.isEmpty()) return "Enter the Mac Mini's address, like 192.168.1.20:8181"
-        if (!TabloDirect.isPrivate(h)) return "Use your home (192.168…) or Tailscale (100.…) address. Tablo2Plex has no password, so it must not be used over the internet."
-        TabloDirect.setHost(ctx, h); select(TabloDirect.ID); return null
+        val list = raw.split('\n', ',').map { it.trim().removePrefix("http://").removePrefix("https://").substringBefore('/') }.filter { it.isNotEmpty() }.distinct()
+        if (list.isEmpty()) return "Enter the Mac Mini's address, like 192.168.1.20:8181"
+        if (list.size > 6) return "Up to 6 addresses"
+        list.firstOrNull { !TabloDirect.isPrivate(it) }?.let { return "$it isn't a home (192.168…) or Tailscale (100.…) address. Tablo2Plex has no password, so it must not be used over the internet." }
+        TabloDirect.setHosts(ctx, list); select(TabloDirect.ID); return null
     }
 
     private fun loadTablo(): M3uResult {
