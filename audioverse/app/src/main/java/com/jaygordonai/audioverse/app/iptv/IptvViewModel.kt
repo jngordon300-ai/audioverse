@@ -32,6 +32,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import com.jaygordonai.audioverse.app.tv.TabloDirect
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -42,7 +43,7 @@ private data class IptvSource(val id: Long, val name: String, val link: String, 
 }
 
 /** What the screen may know about a source: never the link itself. */
-data class SourceInfo(val id: Long, val name: String, val isFile: Boolean, val plainHttp: Boolean, val preset: Boolean = false, val home: Boolean = false)
+data class SourceInfo(val id: Long, val name: String, val isFile: Boolean, val plainHttp: Boolean, val preset: Boolean = false, val home: Boolean = false, val tablo: Boolean = false)
 
 /** Live TV from the signed-in Emby / Jellyfin server (antenna tuners such as HDHomeRun or a Tablo proxy). */
 object HomeTv {
@@ -99,7 +100,13 @@ data class IptvUi(
     val hiddenAdult: Int = 0,
     val notice: String? = null,
     /** Favorite channel keys (see IptvViewModel.favKey), kept encrypted on this phone. */
-    val favorites: Set<String> = emptySet()
+    val favorites: Set<String> = emptySet(),
+    /** Antenna · Tablo direct: channel list + XMLTV guide from Tablo2Plex (null for other sources). */
+    val tablo: com.jaygordonai.audioverse.app.tv.TabloDirect.Guide? = null,
+    /** This device's decoders for antenna TV (MPEG-2 video, AC-3 audio); null until checked. */
+    val decoders: com.jaygordonai.audioverse.app.tv.TabloDirect.Decoders? = null,
+    /** When a source fails, the other antenna source to offer (Home TV ↔ Tablo direct). */
+    val failover: Long? = null
 )
 
 data class PendingImport(val text: String, val name: String, val playlists: Int, val channels: Int)
@@ -145,6 +152,13 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                     if (state == Player.STATE_READY) homeRetries = 0
                 }
                 override fun onPlayerError(error: PlaybackException) = onError(error)
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                    // Antenna audio is Dolby AC-3; without a decoder the picture plays silently, so say why.
+                    val ch = _ui.value.playing ?: return
+                    if (!isTablo(ch)) return
+                    val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                    if (audio.isNotEmpty() && audio.none { it.isSupported }) _ui.update { it.copy(playError = "Playing without sound: this device has no Dolby AC-3 decoder. Home TV · Emby converts the sound.") }
+                }
             })
         }
 
@@ -157,7 +171,8 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     private val homeSource = IptvSource(HomeTv.ID, HomeTv.NAME, "embylive://", isFile = false)
     private fun homeOn() = com.jaygordonai.audioverse.app.server.HomeServer.isConfigured(ctx)
     // Always listed, so the way in is visible even before AudioVerse is signed in to the server.
-    private fun allSources() = listOf(homeSource) + sources + if (freeOn()) presetSources else emptyList()
+    private val tabloSource = IptvSource(TabloDirect.ID, TabloDirect.NAME, "tablo://", isFile = false)
+    private fun allSources() = listOf(homeSource, tabloSource) + sources + if (freeOn()) presetSources else emptyList()
     /** Re-checks the home-server sign-in (e.g. after signing in from Library → Server). */
     fun refreshSources() { publishSources(); if (_ui.value.selectedId == HomeTv.ID && _ui.value.error != null && homeOn()) select(HomeTv.ID) }
     /** No credentials of its own: the home-server login is added as a header by the secure interceptor. */
@@ -240,7 +255,8 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publishSources() = _ui.update { s ->
-        s.copy(sources = listOf(SourceInfo(HomeTv.ID, HomeTv.NAME, isFile = false, plainHttp = false, home = true)) + sources.map { SourceInfo(it.id, it.name, it.isFile || it.inline, !it.isFile && !it.inline && M3uParser.isPlainHttp(it.link)) } +
+        s.copy(sources = listOf(SourceInfo(HomeTv.ID, HomeTv.NAME, isFile = false, plainHttp = false, home = true),
+                                SourceInfo(TabloDirect.ID, TabloDirect.NAME, isFile = false, plainHttp = false, tablo = true)) + sources.map { SourceInfo(it.id, it.name, it.isFile || it.inline, !it.isFile && !it.inline && M3uParser.isPlainHttp(it.link)) } +
             (if (freeOn()) presetSources else emptyList()).map { SourceInfo(it.id, it.name, isFile = false, plainHttp = false, preset = true) })
     }
 
@@ -372,7 +388,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     fun select(id: Long) {
         val src = allSources().firstOrNull { it.id == id } ?: return
         loadJob?.cancel()
-        _ui.update { it.copy(selectedId = id, loading = true, error = null, group = null, query = "", recent = if (id == it.selectedId) it.recent else emptyList()) }
+        _ui.update { it.copy(selectedId = id, loading = true, error = null, failover = null, group = null, query = "", tablo = if (id == TabloDirect.ID) it.tablo else null, recent = if (id == it.selectedId) it.recent else emptyList()) }
         loadJob = viewModelScope.launch {
             val result = try {
                 withContext(Dispatchers.IO) {
@@ -381,12 +397,14 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                         src.isFile -> readFile(src)
                         src.id == TransmissionTv.ID -> loadTransmission(force = forceRefresh.also { forceRefresh = false })
                         src.id == HomeTv.ID -> loadHomeTv()
+                        src.id == TabloDirect.ID -> loadTablo()
                         else -> fetch(src)
                     }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _ui.update { it.copy(loading = false, error = if (src.id == HomeTv.ID) homeError(e) else describe(e)) }
+                _ui.update { it.copy(loading = false, error = if (src.id == HomeTv.ID) homeError(e) else if (src.id == TabloDirect.ID) (e.message ?: "Couldn't reach Tablo2Plex") else describe(e),
+                    failover = when (src.id) { HomeTv.ID -> TabloDirect.ID; TabloDirect.ID -> HomeTv.ID.takeIf { homeOn() }; else -> null }) }
                 return@launch
             }
             val showAdult = _ui.value.showAdult
@@ -405,6 +423,28 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reload() { publishSources(); _ui.value.selectedId?.let { forceRefresh = true; select(it) } }
+
+    // ---------------- Antenna · Tablo direct ----------------
+
+    fun tabloHost(): String? = TabloDirect.host(ctx)
+    /** Suggested address: the Mac's home-server address, on Tablo2Plex's port. */
+    fun tabloSuggestion(): String? = com.jaygordonai.audioverse.app.server.HomeServer.homeHost(ctx)?.let { "$it:${TabloDirect.PORT}" }
+    /** Returns an error, or null when saved. Only home / Tailscale addresses are accepted (8181 has no password). */
+    fun setTabloHost(raw: String): String? {
+        val h = raw.trim().removePrefix("http://").removePrefix("https://").substringBefore('/')
+        if (h.isEmpty()) return "Enter the Mac Mini's address, like 192.168.1.20:8181"
+        if (!TabloDirect.isPrivate(h)) return "Use your home (192.168…) or Tailscale (100.…) address. Tablo2Plex has no password, so it must not be used over the internet."
+        TabloDirect.setHost(ctx, h); select(TabloDirect.ID); return null
+    }
+
+    private fun loadTablo(): M3uResult {
+        val g = TabloDirect.load(ctx)
+        if (_ui.value.decoders == null) _ui.update { it.copy(decoders = runCatching { TabloDirect.decoders() }.getOrNull()) }
+        _ui.update { it.copy(tablo = g, notice = if (g.fromCache) "Offline: showing the saved channel list and guide" else it.notice) }
+        return M3uResult(g.channels.mapIndexed { i, c -> IptvChannel(i, c.label, c.url, c.category, tvgId = c.number) }, truncated = false, skipped = 0)
+    }
+
+    fun playTablo(c: TabloDirect.Channel) { channels.firstOrNull { it.tvgId == c.number && it.url == c.url }?.let(::play) }
 
     /** The home server's Live TV channels as a playlist (links resolved only when tuned). */
     private suspend fun loadHomeTv(): M3uResult {
@@ -520,7 +560,21 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { u -> u.copy(playing = ch, playError = null, recent = (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8)) }
         tuneJob?.cancel(); releaseTuner()
         if (ch.url.startsWith(HomeTv.SCHEME)) { homeRetries = 0; tuneHome(ch); return }
+        if (isTablo(ch)) { startTablo(ch); return }
         start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
+    }
+
+    private fun isTablo(ch: IptvChannel) = _ui.value.selectedId == TabloDirect.ID && ch.url.contains(":${TabloDirect.PORT}/channel/")
+
+    /** Tablo2Plex sends a raw MPEG-TS stream (antenna: MPEG-2 + AC-3; streaming channels: H.264 + AAC). */
+    private fun startTablo(ch: IptvChannel) {
+        player.stop()   // the previous channel's stream (and its tuner) is released before the next is opened
+        val item = MediaItem.Builder().setUri(ch.url).setMimeType(MimeTypes.VIDEO_MP2T)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setArtist(ch.group).build()).build()
+        player.setMediaSource(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(UA))
+            .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(4))
+            .createMediaSource(item))
+        player.prepare(); player.play()
     }
 
     private var homeRetries = 0
@@ -575,6 +629,17 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(playError = "Reconnecting… ($homeRetries/3)") }
                 tuneHome(ch, delayMs = 1200L * homeRetries); return
             }
+        }
+        if (ch != null && isTablo(ch)) {
+            val decode = error.errorCode in listOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED)
+            val msg = when {
+                decode -> "This device can't decode antenna video (MPEG-2 / Dolby). Watch it through Home TV · Emby, which converts it."
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Tablo2Plex refused this channel (all 4 tuners may be busy)."
+                else -> "Lost the Tablo stream. Check the Mac Mini, or try Home TV · Emby."
+            }
+            _ui.update { it.copy(playError = msg, failover = HomeTv.ID.takeIf { homeOn() }) }
+            return
         }
         val code = error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
         _ui.update { it.copy(playError = "Can't play this channel ($code)") }

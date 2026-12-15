@@ -83,6 +83,8 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
     val s by vm.ui.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Long?>(null) }
+    var tabloAddr by remember { mutableStateOf(false) }
+    var guideView by rememberSaveable { mutableStateOf(true) }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -171,7 +173,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
         val current = s.sources.firstOrNull { it.id == s.selectedId }
         if (current == null) {
             Spacer(Modifier.height(10.dp))
-            if (mine.none { !it.home }) AddSourceCard(vm, onDone = {})
+            if (mine.none { !it.home && !it.tablo }) AddSourceCard(vm, onDone = {})
             else Text("Pick a playlist above.", color = AV.TextMuted)
             return@Column
         }
@@ -179,6 +181,8 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
             Text(
                 when {
                     current.home -> "Live TV from your home server (antenna tuners). Each channel uses one tuner while it plays; ✕ frees it."
+                    current.tablo -> "Antenna straight from Tablo2Plex on your Mac (home Wi-Fi or Tailscale only), no Emby needed. 4 tuners installed; free tuners can't be read, so a busy Tablo shows as a refused channel." +
+                        (s.decoders?.let { d -> if (d.ok) " This device can decode antenna TV." else " This device lacks " + listOfNotNull("MPEG-2 video".takeIf { !d.mpeg2 }, "Dolby AC-3 sound".takeIf { !d.ac3 }).joinToString(" and ") + ": antenna channels may fail here (streaming channels are fine)." } ?: "")
                     current.id == com.jaygordonai.audioverse.app.iptv.TransmissionTv.ID ->
                         "AudioVerse's own lineup (Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa), built on this device from public lists. Refreshes every 12 h; Reload to rebuild."
                     current.preset -> "Public list, unofficial and community-run: some channels may be offline"
@@ -187,8 +191,12 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                 },
                 color = if (current.plainHttp) AV.Warn else AV.TextMuted, fontSize = 11.sp, modifier = Modifier.weight(1f)
             )
+            if (current.tablo) {
+                if (s.tablo != null) TextButton(onClick = { guideView = !guideView }) { Text(if (guideView) "List" else "Guide", color = AV.Amber, fontSize = 12.sp) }
+                TextButton(onClick = { tabloAddr = true }) { Text("Address", color = AV.Amber, fontSize = 12.sp) }
+            }
             TextButton(onClick = vm::reload) { Text("Reload", color = AV.Amber, fontSize = 12.sp) }
-            if (!current.preset && !current.home) TextButton(onClick = { removing = current.id }) { Text("Remove", color = AV.TextMuted, fontSize = 12.sp) }
+            if (!current.preset && !current.home && !current.tablo) TextButton(onClick = { removing = current.id }) { Text("Remove", color = AV.TextMuted, fontSize = 12.sp) }
         }
         if (!compact && (s.hiddenAdult > 0 || s.showAdult)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -217,7 +225,17 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
 
         when {
             s.loading -> Text("Loading channels…", color = AV.TextMuted, modifier = Modifier.padding(top = 10.dp))
-            s.error != null -> Text(s.error!!, color = AV.Warn, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            s.error != null -> Column(Modifier.padding(top = 10.dp)) {
+                Text(s.error!!, color = AV.Warn, fontSize = 13.sp)
+                if (current.tablo && vm.tabloHost() == null) TextButton(onClick = { tabloAddr = true }) { Text("Set the Tablo2Plex address", color = AV.Amber) }
+                s.failover?.let { id -> TextButton(onClick = { vm.select(id) }) { Text(if (id == com.jaygordonai.audioverse.app.tv.TabloDirect.ID) "Try Antenna · Tablo direct" else "Try Home TV · Emby", color = AV.Amber) } }
+            }
+            current.tablo && guideView && s.tablo != null -> Column {
+                if (s.playError != null && s.failover != null) TextButton(onClick = { vm.select(s.failover!!) }) { Text("Try Home TV · Emby instead", color = AV.Amber, fontSize = 12.sp) }
+                val chips = listOf(ALL to "All (${s.total})") + s.groups.map { (g, n) -> g to "$g ($n)" }
+                ChipRow(chips, s.group ?: ALL) { vm.setGroup(if (it == ALL) null else it) }
+                TvGuide(s, vm)
+            }
             else -> ChannelBrowser(s, vm)
         }
     }
@@ -229,6 +247,23 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
             text = { AddSourceCard(vm, onDone = { adding = false }, inDialog = true) },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Close") } }
+        )
+    }
+    if (tabloAddr) {
+        var addr by remember { mutableStateOf(vm.tabloHost() ?: vm.tabloSuggestion() ?: "") }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { tabloAddr = false },
+            title = { Text("Tablo2Plex address") },
+            text = {
+                Column {
+                    Text("Your Mac Mini's home (192.168…) or Tailscale (100.…) address with port 8181. Tablo2Plex has no password, so AudioVerse never uses it over the internet.", fontSize = 13.sp)
+                    OutlinedTextField(addr, { addr = it.take(80); err = null }, singleLine = true, placeholder = { Text("192.168.1.20:8181") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), colors = fieldColors())
+                    err?.let { Text(it, color = AV.Warn, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { err = vm.setTabloHost(addr); if (err == null) tabloAddr = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { tabloAddr = false }) { Text("Cancel") } }
         )
     }
     removing?.let { id ->

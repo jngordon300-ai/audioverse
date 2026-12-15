@@ -71,6 +71,9 @@ object HomeServer {
 
     fun trackId(itemId: String) = ID_BASE + (itemId.hashCode().toLong() and 0xffffffffL)
 
+    /** Host of the saved Home / VPN address (no scheme or port), e.g. for Tablo2Plex on the same Mac. */
+    fun homeHost(c: Context): String? = prefs(c).get("home")?.substringAfter("://")?.substringBefore('/')?.substringBefore(':')?.takeIf { it.isNotBlank() }
+
     fun isConfigured(c: Context): Boolean = prefs(c).get("server_id") != null && PlayerHolder.auth?.hasJellyfin == true
 
     fun setDataSaver(c: Context, on: Boolean) { dataSaver = on; prefs(c).put("saver", if (on) "1" else null) }
