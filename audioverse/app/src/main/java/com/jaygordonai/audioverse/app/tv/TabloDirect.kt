@@ -75,7 +75,7 @@ object TabloDirect {
         val a = JSONArray(json); val out = ArrayList<Channel>()
         for (i in 0 until a.length()) {
             val o = a.optJSONObject(i) ?: continue
-            val gn = o.optString("GuideNumber"); val name = o.optString("GuideName").ifBlank { continue }
+            val gn = o.optString("GuideNumber"); val name = o.optString("GuideName"); if (name.isBlank()) continue
             val ota = o.optString("type") == "ota"
             val path = o.optString("URL").substringAfter("://", "").substringAfter('/', "")
             if (!path.startsWith("channel/")) continue
