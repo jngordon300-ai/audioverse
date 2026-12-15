@@ -40,3 +40,8 @@
 - Each deck has **MIX IN** (where the song starts when it's mixed in; blank = beginning or hot cue 1) and **MIX OUT** (when the playing song reaches it, the crossfade starts). Tap to set at the playhead, tap near it again to clear, or ⏱ to type exact times (m:ss.s).
 - **MIX PROGRAM** arms it: at Deck A's MIX OUT, Deck B seeks to its MIX IN, BPM-syncs (optional), and the fade-length crossfade runs. Works with AUTOPILOT (refills the emptied deck from its queue) or alone.
 - Mix points are saved per song (green IN / red OUT markers on the waveforms) and travel inside crates (`mixIn` / `mixOut` in ms).
+
+## v0.22.0 Antenna TV
+- TV › **Antenna · Tablo**: channels + XMLTV guide (now / next) straight from Tablo2Plex (`:8181/lineup.json`, `/guide.xml`), no Emby.
+- Private addresses only (8181 has no password). The hosted https site can't reach it (mixed content) — use AudioVerse.html opened on the Mac.
+- Antenna channels are MPEG-2 + AC-3, which browsers can't decode: listed with the guide, played via Home TV or the Android app. Tablo streaming channels (H.264/AAC) play here.
