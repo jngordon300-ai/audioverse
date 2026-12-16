@@ -7,7 +7,8 @@ import org.junit.Test
 
 class IptvPresetsTest {
     @Test fun presetsAreHttpsWithUniqueNegativeIds() {
-        assertEquals(6, IptvPresets.all.size)
+        assertEquals(13, IptvPresets.all.size)
+        assertTrue(IptvPresets.all.none { it.id == TransmissionTv.ID || it.id == HomeTv.ID })
         assertTrue(IptvPresets.all.all { it.url.startsWith("https://") && it.id < 0 })
         assertEquals(IptvPresets.all.size, IptvPresets.all.map { it.id }.toSet().size)
     }
