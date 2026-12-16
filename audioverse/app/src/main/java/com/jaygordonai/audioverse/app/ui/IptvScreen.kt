@@ -207,7 +207,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
         }
 
         s.playing?.let { ch ->
-            TvPlayer(vm, onFullscreen, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black))
+            TvPlayer(vm, s.vlc, onFullscreen, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(ch.name, color = AV.Text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -425,7 +425,7 @@ private fun FullTv(s: IptvUi, vm: IptvViewModel, onFullscreen: (Boolean) -> Unit
                 }
             }
         }) {
-        TvPlayer(vm, onFullscreen, Modifier.fillMaxSize())
+        TvPlayer(vm, s.vlc, onFullscreen, Modifier.fillMaxSize())
         if (bar || s.playError != null) Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xAA000000)).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -466,8 +466,17 @@ private fun TvBtn(label: String, onClick: () -> Unit) {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun TvPlayer(vm: IptvViewModel, onFullscreen: (Boolean) -> Unit, modifier: Modifier) {
+private fun TvPlayer(vm: IptvViewModel, useVlc: Boolean, onFullscreen: (Boolean) -> Unit, modifier: Modifier) {
     val onFull by rememberUpdatedState(onFullscreen)
+    if (useVlc) {
+        // Antenna channel through libVLC (no on-screen controls; the channel bar above has CH / full screen / ✕).
+        AndroidView(
+            factory = { c -> org.videolan.libvlc.util.VLCVideoLayout(c).apply { setBackgroundColor(AColor.BLACK); vm.vlc.attach(this) } },
+            onRelease = { vm.vlc.detach(it) },
+            modifier = modifier
+        )
+        return
+    }
     AndroidView(
         factory = { c ->
             PlayerView(c).apply {

@@ -33,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import com.jaygordonai.audioverse.app.tv.TabloDirect
+import com.jaygordonai.audioverse.app.tv.TabloVlc
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -106,7 +107,9 @@ data class IptvUi(
     /** This device's decoders for antenna TV (MPEG-2 video, AC-3 audio); null until checked. */
     val decoders: com.jaygordonai.audioverse.app.tv.TabloDirect.Decoders? = null,
     /** When a source fails, the other antenna source to offer (Home TV ↔ Tablo direct). */
-    val failover: Long? = null
+    val failover: Long? = null,
+    /** Antenna channel playing through libVLC (MPEG-2 + Dolby decoded in software when needed). */
+    val vlc: Boolean = false
 )
 
 data class PendingImport(val text: String, val name: String, val playlists: Int, val channels: Int)
@@ -562,8 +565,15 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- Playback ----------------
 
+    /** libVLC for antenna (OTA) channels from Tablo direct. */
+    val vlc = TabloVlc(app)
+    private var watchdog: Job? = null
+
+    private fun stopVlc() { watchdog?.cancel(); if (_ui.value.vlc || vlc.isActive) { vlc.stop(); _ui.update { it.copy(vlc = false) } } }
+
     fun play(ch: IptvChannel) {
         triedHls = false
+        stopVlc()
         _ui.update { u -> u.copy(playing = ch, playError = null, recent = (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8)) }
         tuneJob?.cancel(); releaseTuner()
         if (ch.url.startsWith(HomeTv.SCHEME)) { homeRetries = 0; tuneHome(ch); return }
@@ -576,6 +586,27 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     /** Tablo2Plex sends a raw MPEG-TS stream (antenna: MPEG-2 + AC-3; streaming channels: H.264 + AAC). */
     private fun startTablo(ch: IptvChannel) {
         player.stop()   // the previous channel's stream (and its tuner) is released before the next is opened
+        val ota = _ui.value.tablo?.channels?.firstOrNull { it.url == ch.url }?.ota == true
+        if (ota) {
+            // Antenna: libVLC (Android's decoders often lack MPEG-2 or Dolby AC-3).
+            _ui.update { it.copy(vlc = true, buffering = true, playError = null) }
+            vlc.play(ch.url) { state, _ ->
+                viewModelScope.launch {
+                    if (_ui.value.playing?.index != ch.index) return@launch
+                    when (state) {
+                        "buffering" -> _ui.update { it.copy(buffering = true) }
+                        "playing" -> { watchdog?.cancel(); _ui.update { it.copy(buffering = false, playError = null) } }
+                        "error", "ended" -> { watchdog?.cancel(); _ui.update { it.copy(buffering = false, playError = "Lost the antenna stream (the Tablo may be busy, or the Mac unreachable).", failover = HomeTv.ID.takeIf { homeOn() }) } }
+                    }
+                }
+            }
+            watchdog = viewModelScope.launch {
+                kotlinx.coroutines.delay(15_000)
+                if (_ui.value.playing?.index == ch.index && _ui.value.buffering)
+                    _ui.update { it.copy(playError = "Still tuning after 15 seconds. All 4 tuners may be busy; try again, or watch through Home TV · Emby.", failover = HomeTv.ID.takeIf { homeOn() }) }
+            }
+            return
+        }
         val item = MediaItem.Builder().setUri(ch.url).setMimeType(MimeTypes.VIDEO_MP2T)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setArtist(ch.group).build()).build()
         player.setMediaSource(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(UA))
@@ -660,10 +691,11 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         play(list[((if (i < 0) 0 else i + dir) % list.size + list.size) % list.size])
     }
 
-    fun stop() { tuneJob?.cancel(); player.stop(); player.clearMediaItems(); releaseTuner(); _ui.update { it.copy(playing = null, playError = null) } }
-    fun onBackgrounded() = player.pause()
+    fun stop() { stopVlc(); tuneJob?.cancel(); player.stop(); player.clearMediaItems(); releaseTuner(); _ui.update { it.copy(playing = null, playError = null) } }
+    fun onBackgrounded() { player.pause(); if (_ui.value.vlc) vlc.pause() }
 
     override fun onCleared() {
+        vlc.release()
         releaseTuner()
         player.release()
         http.dispatcher.executorService.shutdown()

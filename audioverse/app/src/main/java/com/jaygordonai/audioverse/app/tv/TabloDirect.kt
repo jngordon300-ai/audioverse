@@ -28,7 +28,8 @@ object TabloDirect {
     const val INSTALLED_TUNERS = 4
 
     data class Channel(val number: String, val name: String, val ota: Boolean, val url: String, val category: String, val guideId: String = number) {
-        val label get() = "$number  $name"
+        /** Antenna: "10.1  NBC"; Tablo streaming channels have long internal numbers, so just the name. */
+        val label get() = if (ota) "$number  $name" else name
         override fun toString() = "TabloChannel($number $name)"
     }
     data class Program(val start: Long, val stop: Long, val title: String, val subtitle: String, val desc: String, val isNew: Boolean, val isLive: Boolean)
