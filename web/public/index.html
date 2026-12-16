@@ -139,7 +139,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
     <button data-tab="files">Files</button>
-    <div class="foot">Browser edition · v0.22.0 Antenna TV<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.22.3 More free channels<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -240,7 +240,14 @@ const PRESETS = [
   ["Free · Worldwide","https://iptv-org.github.io/iptv/index.m3u"],
   ["Free-TV","https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"],
   ["Pluto TV US","https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_us.m3u"],
-  ["Samsung TV Plus US","https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u"]
+  ["Samsung TV Plus US","https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u"],
+  ["Tri-State · Pennsylvania","https://iptv-org.github.io/iptv/subdivisions/us-pa.m3u"],
+  ["Tri-State · New Jersey","https://iptv-org.github.io/iptv/subdivisions/us-nj.m3u"],
+  ["Diaspora · Africa","https://iptv-org.github.io/iptv/regions/afr.m3u"],
+  ["Diaspora · Caribbean","https://iptv-org.github.io/iptv/regions/carib.m3u"],
+  ["Free · Sports","https://iptv-org.github.io/iptv/categories/sports.m3u"],
+  ["Free · Music","https://iptv-org.github.io/iptv/categories/music.m3u"],
+  ["Free · News","https://iptv-org.github.io/iptv/categories/news.m3u"]
 ].map(([name,url],i)=>({id:"p"+i,name,url,preset:true}));
 // Transmission TV: AudioVerse's own curated lineup, built in the browser from public lists (same rules as the app).
 const TX_IPTV = c => `https://raw.githubusercontent.com/iptv-org/iptv/master/streams/${c}.m3u`;
@@ -713,9 +720,11 @@ async function homeLoad(){
       .sort((x, y) => { const [a1, a2] = num(x.num), [b1, b2] = num(y.num); return a1 - b1 || a2 - b2 || x.name.localeCompare(y.name); });
     const chans = items.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: num(c.num)[0] < 1000 ? "Antenna" : "IPTV", url: "" }));
     if (H.remember) { store.set("av.home.ch", items); store.set("av.home.at", H.cachedAt = Date.now()); }
+    if (S.tv.sel !== HOME_ID) return; // switched to another source while this was loading
     Object.assign(S.tv, { channels: chans, loading: false, err: chans.length ? "" : "Signed in, but the server has no Live TV channels yet. In Jellyfin: Dashboard → Live TV → add the Tablo (HDHomeRun) tuner or the Gamma M3U tuner, then run Refresh Guide." });
   } catch (e) {
     if (e.status === 401) { Object.assign(H, { token: "" }); homeSave(); }
+    if (S.tv.sel !== HOME_ID) return; // a late Home TV error must not replace another source's list
     const saved = H.remember ? store.get("av.home.ch", []) : [];
     const chans = saved.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: "Saved list", url: "" }));
     Object.assign(S.tv, { channels: e.status === 401 ? [] : chans, loading: false,

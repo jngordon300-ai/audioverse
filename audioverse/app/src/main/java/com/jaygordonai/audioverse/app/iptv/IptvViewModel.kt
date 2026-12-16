@@ -66,7 +66,15 @@ object IptvPresets {
         Preset(-103, "Free · Worldwide", "https://iptv-org.github.io/iptv/index.m3u"),
         Preset(-104, "Free-TV", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"),
         Preset(-105, "Pluto TV US", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_us.m3u"),
-        Preset(-106, "Samsung TV Plus US", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u")
+        Preset(-106, "Samsung TV Plus US", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u"),
+        // Regional + category lists from iptv-org (public, free-to-air streams only)
+        Preset(-107, "Tri-State · Pennsylvania", "https://iptv-org.github.io/iptv/subdivisions/us-pa.m3u"),
+        Preset(-108, "Tri-State · New Jersey", "https://iptv-org.github.io/iptv/subdivisions/us-nj.m3u"),
+        Preset(-109, "Diaspora · Africa", "https://iptv-org.github.io/iptv/regions/afr.m3u"),
+        Preset(-110, "Diaspora · Caribbean", "https://iptv-org.github.io/iptv/regions/carib.m3u"),
+        Preset(-111, "Free · Sports", "https://iptv-org.github.io/iptv/categories/sports.m3u"),
+        Preset(-112, "Free · Music", "https://iptv-org.github.io/iptv/categories/music.m3u"),
+        Preset(-113, "Free · News", "https://iptv-org.github.io/iptv/categories/news.m3u")
     )
 
     private val adult = Regex("(?i)(^|[^a-z])(xxx|adult|porn|18\\+)([^a-z]|$)")
