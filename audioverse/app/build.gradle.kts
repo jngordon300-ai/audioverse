@@ -77,7 +77,7 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     // Antenna TV (Tablo direct): libVLC plays 1080i MPEG-2 + Dolby AC-3 on phones without those decoders (LGPL-2.1).
-    implementation("org.videolan.android:libvlc-all:3.7.8")
+    implementation("org.videolan.android:libvlc-all:3.6.5")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
