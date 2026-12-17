@@ -211,6 +211,48 @@ object Bookshelf {
         return out
     }
 
+    // ---------------- built-in manual ----------------
+
+    const val MANUAL_ID = "builtin-manual"
+    const val MANUAL_FOLDER = "Built in"
+
+    /**
+     * Puts the AudioVerse Manual (shipped in the app as assets/manual) at the front of the shelf.
+     * When the app is updated and the manual's version changes, the old copy is replaced with the new one
+     * (reading position starts over, since chapters move between editions); favorites and shelves carry over.
+     */
+    fun withManual(c: Context, books: List<Book>, previous: List<Book> = books): List<Book> {
+        val rest = books.filterNot { it.id == MANUAL_ID }
+        val version = try {
+            JSONObject(c.assets.open("manual/manual.json").bufferedReader().use { it.readText() }).optString("version")
+        } catch (_: Exception) { return rest }
+        val prev = previous.firstOrNull { it.id == MANUAL_ID }
+        val f = File(File(c.filesDir, "manual").apply { mkdirs() }, "AudioVerse-Manual.epub")
+        val replace = prev == null || !f.exists() || prefs(c).getString("manual_version", null) != version
+        if (replace) {
+            try {
+                val tmp = File(f.path + ".tmp")
+                c.assets.open("manual/AudioVerse-Manual.epub").use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            } catch (_: Exception) { return rest }
+            File(File(c.cacheDir, "reading"), "$MANUAL_ID.epub").delete() // the reader's copy of the old edition
+            prefs(c).edit().putString("manual_version", version).apply()
+        }
+        val base = Book(
+            MANUAL_ID, Uri.fromFile(f).toString(), "AudioVerse Manual", "Version $version", "epub", MANUAL_FOLDER, f.length(), f.lastModified(),
+            favorite = prev?.favorite ?: false, shelves = prev?.shelves ?: emptySet(), lastOpened = prev?.lastOpened ?: 0
+        )
+        val book = if (!replace && prev != null) prev.copy(uri = base.uri, size = base.size, modified = base.modified, author = base.author, folder = MANUAL_FOLDER)
+        else try {
+            ZipFile(f).use { zip ->
+                val info = Epub.parse { p -> zip.getEntry(p)?.let { e -> zip.getInputStream(e).use { it.readBytes() } } }
+                val cover = info?.coverPath?.let { p -> zip.getEntry(p) }?.let { e -> zip.getInputStream(e).use { s -> saveCover(c, MANUAL_ID, BitmapFactory.decodeStream(s)) } }
+                base.copy(cover = cover, pages = info?.spine?.size ?: 0)
+            }
+        } catch (_: Exception) { base }
+        return listOf(book) + rest
+    }
+
     /** A local copy of an EPUB for the reader (random access); keeps the 3 most recent. */
     fun readerCopy(c: Context, b: Book): File? {
         val dir = File(c.cacheDir, "reading").apply { mkdirs() }

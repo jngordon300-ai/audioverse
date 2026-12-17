@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -91,6 +92,13 @@ fun BooksScreen(vm: BooksViewModel, onImmersive: (Boolean) -> Unit) {
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::addFolder) }
 
     DisposableEffect(reading != null) { onImmersive(reading != null); onDispose { onImmersive(false) } }
+    // "Open manual" from a tab's quick card.
+    LaunchedEffect(st.openId, st.loaded, st.books.size) {
+        val id = st.openId ?: return@LaunchedEffect
+        if (!st.loaded) return@LaunchedEffect
+        st.books.firstOrNull { it.id == id }?.let { reading = it; vm.opened(id) }
+        vm.consumeOpen()
+    }
 
     reading?.let { b ->
         val open = st.books.firstOrNull { it.id == b.id } ?: b

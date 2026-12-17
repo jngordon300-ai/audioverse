@@ -17,7 +17,9 @@ data class BooksUi(
     val folders: List<Pair<String, String>> = emptyList(), // uri to label
     val shelves: List<String> = emptyList(),
     val scanning: String? = null,
-    val loaded: Boolean = false
+    val loaded: Boolean = false,
+    /** A book to open as soon as Books shows (the manual, from a tab's quick card). */
+    val openId: String? = null
 )
 
 class BooksViewModel(app: Application) : AndroidViewModel(app) {
@@ -28,7 +30,8 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            val books = Bookshelf.load(ctx)
+            val books = Bookshelf.withManual(ctx, Bookshelf.load(ctx))
+            Bookshelf.save(ctx, books)
             _ui.update { it.copy(books = books, folders = folderList(), shelves = Bookshelf.shelves(ctx), loaded = true) }
             if (Bookshelf.folders(ctx).isNotEmpty()) rescan()
         }
@@ -49,7 +52,8 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch(Dispatchers.IO) {
             _ui.update { it.copy(scanning = "Looking for books…") }
             try {
-                val books = Bookshelf.scan(ctx, _ui.value.books) { p -> _ui.update { it.copy(scanning = p) } }
+                val old = _ui.value.books
+                val books = Bookshelf.withManual(ctx, Bookshelf.scan(ctx, old.filterNot { it.id == Bookshelf.MANUAL_ID }) { p -> _ui.update { it.copy(scanning = p) } }, old)
                 Bookshelf.save(ctx, books)
                 _ui.update { it.copy(books = books) }
             } finally { _ui.update { it.copy(scanning = null) } }
@@ -62,6 +66,9 @@ class BooksViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { Bookshelf.save(ctx, snap) }
     }
     private fun edit(id: String, f: (Book) -> Book) = update { list -> list.map { if (it.id == id) f(it) else it } }
+
+    fun openManual() = _ui.update { it.copy(openId = Bookshelf.MANUAL_ID) }
+    fun consumeOpen() = _ui.update { it.copy(openId = null) }
 
     fun toggleFavorite(id: String) = edit(id) { it.copy(favorite = !it.favorite) }
     fun opened(id: String) = edit(id) { it.copy(lastOpened = System.currentTimeMillis()) }

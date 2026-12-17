@@ -100,6 +100,17 @@ fun AudioVerseApp(
         vm.onPermissionResult(granted)
     }
 
+    // Quick card for each tab: shown once (and again when its text changes); tapping the current tab reopens it.
+    var tipFor by remember { mutableStateOf<Screen?>(null) }
+    LaunchedEffect(s.screen) { if (TabCards.shouldShow(context, s.screen)) tipFor = s.screen }
+    tipFor?.let { sc ->
+        TabCards.forScreen(sc)?.let { card ->
+            TabCardDialog(card,
+                onManual = { TabCards.markSeen(context, sc); tipFor = null; booksVm().openManual(); vm.show(Screen.BOOKS) },
+                onDismiss = { TabCards.markSeen(context, sc); tipFor = null })
+        } ?: run { tipFor = null }
+    }
+
     // Full-screen video (Music TV or a phone video) hides the bars.
     var immersive by remember { mutableStateOf(false) }
     LaunchedEffect(s.screen) { if (s.screen != Screen.VIDEO && s.screen != Screen.DJ && s.screen != Screen.BOOKS) immersive = false }
@@ -121,7 +132,7 @@ fun AudioVerseApp(
             }
             if (!immersive) {
                 if (s.screen != Screen.NOW_PLAYING && s.screen != Screen.VIDEO && s.screen != Screen.DJ && s.screen != Screen.STUDIO && s.nowPlaying != null) MiniPlayer(s, vm)
-                BottomNav(s.screen, vm::show)
+                BottomNav(s.screen) { sc -> if (sc == s.screen) tipFor = sc else vm.show(sc) }
             }
         }
     }
