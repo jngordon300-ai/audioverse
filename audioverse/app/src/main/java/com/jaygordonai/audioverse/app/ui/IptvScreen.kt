@@ -368,7 +368,6 @@ private fun ChannelBrowser(s: IptvUi, vm: IptvViewModel) {
     }
 }
 
-@Composable
 private fun guideClock(t: Long): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(t))
 
 @Composable
