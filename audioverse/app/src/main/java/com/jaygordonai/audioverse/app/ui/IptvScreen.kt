@@ -361,7 +361,7 @@ private fun ChannelBrowser(s: IptvUi, vm: IptvViewModel) {
         LazyColumn(Modifier.fillMaxWidth(), state = listState) {
             items(s.visible, key = { it.index }) { ch ->
                 ChannelRow(ch, playing = s.playing?.index == ch.index, fav = vm.favKey(ch) in s.favorites, onFav = { vm.toggleFavorite(ch) },
-                    health = s.health[ch.index], guide = if (s.epg.isEmpty()) null else com.jaygordonai.audioverse.app.iptv.Epg.nowNext(s.epg[com.jaygordonai.audioverse.app.iptv.Epg.key(ch.tvgId)], now, ::clock)) { vm.play(ch) }
+                    health = s.health[ch.index], guide = if (s.epg.isEmpty()) null else com.jaygordonai.audioverse.app.iptv.Epg.nowNext(s.epg[com.jaygordonai.audioverse.app.iptv.Epg.key(ch.tvgId)], now, ::guideClock)) { vm.play(ch) }
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
@@ -369,7 +369,7 @@ private fun ChannelBrowser(s: IptvUi, vm: IptvViewModel) {
 }
 
 @Composable
-private fun clock(t: Long): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(t))
+private fun guideClock(t: Long): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(t))
 
 @Composable
 private fun ChannelRow(ch: IptvChannel, playing: Boolean, fav: Boolean = false, onFav: (() -> Unit)? = null,
