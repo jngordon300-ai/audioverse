@@ -39,12 +39,24 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /** A saved playlist. [link] is the M3U URL (with the login in it) or a content:// file. */
-private data class IptvSource(val id: Long, val name: String, val link: String, val isFile: Boolean, val inline: Boolean = false) {
+private data class IptvSource(val id: Long, val name: String, val link: String, val isFile: Boolean, val inline: Boolean = false,
+                              /** "m3u" (link, file or pasted), "xtream" (link = encrypted login JSON) or "addon" (link = manifest URL). */
+                              val kind: String = KIND_M3U,
+                              /** Optional XMLTV guide link for an M3U list or add-on (Xtream finds its own). */
+                              val guide: String? = null) {
     override fun toString(): String = "IptvSource($id, $name)" // never the link
 }
 
 /** What the screen may know about a source: never the link itself. */
-data class SourceInfo(val id: Long, val name: String, val isFile: Boolean, val plainHttp: Boolean, val preset: Boolean = false, val home: Boolean = false, val tablo: Boolean = false)
+data class SourceInfo(val id: Long, val name: String, val isFile: Boolean, val plainHttp: Boolean, val preset: Boolean = false, val home: Boolean = false, val tablo: Boolean = false,
+                      val kind: String = KIND_M3U, val hasGuide: Boolean = false) {
+    val xtream get() = kind == KIND_XTREAM
+    val addon get() = kind == KIND_ADDON
+}
+
+const val KIND_M3U = "m3u"
+const val KIND_XTREAM = "xtream"
+const val KIND_ADDON = "addon"
 
 /** Live TV from the signed-in Emby / Jellyfin server (antenna tuners such as HDHomeRun or a Tablo proxy). */
 object HomeTv {
@@ -117,10 +129,20 @@ data class IptvUi(
     /** When a source fails, the other antenna source to offer (Home TV ↔ Tablo direct). */
     val failover: Long? = null,
     /** Antenna channel playing through libVLC (MPEG-2 + Dolby decoded in software when needed). */
-    val vlc: Boolean = false
+    val vlc: Boolean = false,
+    /** Check channels results, by channel index in the loaded list. */
+    val health: Map<Int, Health> = emptyMap(),
+    val checking: Boolean = false,
+    /** Guide (XMLTV) for IPTV sources, keyed by lower-case tvg-id. */
+    val epg: Map<String, List<Epg.Prog>> = emptyMap(),
+    val epgStatus: String? = null,
+    /** Xtream account line: status, expiry, connections. */
+    val account: String? = null,
+    /** "Feed 2 of 3" while a channel with several feeds plays. */
+    val feed: String? = null
 )
 
-data class PendingImport(val text: String, val name: String, val playlists: Int, val channels: Int)
+data class PendingImport(val text: String, val name: String, val playlists: Int, val channels: Int, val addons: Int = 0)
 
 /**
  * IPTV: M3U playlists (a link from the provider, or a file on the phone).
@@ -160,7 +182,10 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 override fun onIsPlayingChanged(isPlaying: Boolean) = _ui.update { it.copy(isPlaying = isPlaying) }
                 override fun onPlaybackStateChanged(state: Int) {
                     _ui.update { it.copy(buffering = state == Player.STATE_BUFFERING, playError = if (state == Player.STATE_READY) null else it.playError) }
-                    if (state == Player.STATE_READY) homeRetries = 0
+                    if (state == Player.STATE_READY) {
+                        homeRetries = 0
+                        if (cands.isNotEmpty()) { candWatch?.cancel(); _ui.value.playing?.let { ch -> _ui.update { it.copy(health = it.health + (ch.index to Health.OK)) } } }
+                    }
                 }
                 override fun onPlayerError(error: PlaybackException) = onError(error)
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -255,26 +280,44 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         val arr = JSONArray(store.get(K_SOURCES) ?: "[]")
         List(arr.length()) { i ->
             val o = arr.getJSONObject(i)
-            IptvSource(o.getLong("id"), o.getString("name"), o.getString("link"), o.optBoolean("file"), o.optBoolean("inline"))
+            IptvSource(o.getLong("id"), o.getString("name"), o.getString("link"), o.optBoolean("file"), o.optBoolean("inline"),
+                o.optString("kind").ifEmpty { KIND_M3U }, o.optString("guide").takeIf { it.isNotBlank() })
         }
     } catch (e: Exception) { emptyList() }
 
     private fun writeSources() {
         val arr = JSONArray()
-        sources.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("link", it.link).put("file", it.isFile).put("inline", it.inline)) }
+        sources.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("link", it.link).put("file", it.isFile).put("inline", it.inline)
+            .put("kind", it.kind).apply { it.guide?.let { g -> put("guide", g) } }) }
         store.put(K_SOURCES, arr.toString())
     }
 
     private fun publishSources() = _ui.update { s ->
         s.copy(sources = listOf(SourceInfo(HomeTv.ID, HomeTv.NAME, isFile = false, plainHttp = false, home = true),
-                                SourceInfo(TabloDirect.ID, TabloDirect.NAME, isFile = false, plainHttp = false, tablo = true)) + sources.map { SourceInfo(it.id, it.name, it.isFile || it.inline, !it.isFile && !it.inline && M3uParser.isPlainHttp(it.link)) } +
+                                SourceInfo(TabloDirect.ID, TabloDirect.NAME, isFile = false, plainHttp = false, tablo = true)) + sources.map { src ->
+                val plain = when (src.kind) {
+                    KIND_XTREAM -> Xtream.fromJson(src.link)?.plainHttp == true
+                    KIND_ADDON -> false
+                    else -> !src.isFile && !src.inline && M3uParser.isPlainHttp(src.link)
+                }
+                SourceInfo(src.id, src.name, src.isFile || src.inline, plain, kind = src.kind, hasGuide = src.guide != null || src.kind == KIND_XTREAM)
+            } +
             (if (freeOn()) presetSources else emptyList()).map { SourceInfo(it.id, it.name, isFile = false, plainHttp = false, preset = true) })
     }
 
     /** Returns an error to show, or null when saved. The link is never echoed back. */
     fun addLink(name: String, link: String): String? {
         val clean = link.trim()
+        if (Addons.looksLikeAddon(clean)) return "That's an add-on link (it ends in manifest.json). Choose Add-on above and paste it there."
         if (!M3uParser.isWebUrl(clean)) return "Paste the full link, starting with http:// or https://"
+        // A provider's get.php link is an Xtream login in disguise: save it as one, so categories and the guide come with it.
+        Xtream.fromGetPhp(clean)?.let { login ->
+            val src = IptvSource(System.currentTimeMillis(), name.trim().take(30).ifEmpty { "My IPTV" }, login.toJson(), isFile = false, kind = KIND_XTREAM)
+            sources = sources + src
+            writeSources(); publishSources(); select(src.id)
+            _ui.update { it.copy(notice = "Recognised an Xtream Codes login: saved as one") }
+            return null
+        }
         val src = IptvSource(System.currentTimeMillis(), name.trim().take(30).ifEmpty { "My IPTV" }, clean, isFile = false)
         sources = sources + src
         writeSources(); publishSources(); select(src.id)
@@ -302,12 +345,13 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     /** A file or text handed over by another app (open-with or share). Asks before saving anything. */
     fun offerImport(text: String?, displayName: String?) {
         if (text.isNullOrBlank()) return
-        val plan = IptvImport.plan(text)
-        if (plan.playlistLinks.isEmpty() && plan.streams.isEmpty() && !plan.isM3u) {
+        val addons = Addons.parseImport(text).size
+        val plan = IptvImport.plan(if (addons > 0) text.lineSequence().filterNot { it.contains("manifest.json", true) }.joinToString("\n").takeUnless { text.trim().startsWith("{") } ?: "" else text)
+        if (plan.playlistLinks.isEmpty() && plan.streams.isEmpty() && !plan.isM3u && addons == 0) {
             _ui.update { it.copy(notice = "No IPTV links found in what was shared") }; return
         }
         val channels = if (plan.isM3u) M3uParser.parse(text.lineSequence()).channels.size else plan.streams.size
-        _ui.update { it.copy(pendingImport = PendingImport(text, cleanName(displayName ?: "Shared list"), plan.playlistLinks.size, channels)) }
+        _ui.update { it.copy(pendingImport = PendingImport(text, cleanName(displayName ?: "Shared list"), plan.playlistLinks.size, channels, addons)) }
     }
 
     fun offerImportFrom(uri: Uri, displayName: String?) {
@@ -325,16 +369,24 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     /** Imports pasted or shared text. Returns a short summary (never the links). */
     fun importText(text: String, baseName: String = "Pasted list"): String {
         val name = cleanName(baseName)
-        val plan = IptvImport.plan(text)
-        var added = 0
+        // Add-on links (or an AudioVerse add-on export) become add-on sources; the rest is read as before.
+        val addonList = Addons.parseImport(text)
+        val rest = when {
+            addonList.isEmpty() -> text
+            text.trim().startsWith("{") -> ""
+            else -> text.lineSequence().filterNot { it.contains("manifest.json", ignoreCase = true) }.joinToString("\n")
+        }
+        val addonsAdded = addAddonsQuietly(addonList, name)
+        val plan = IptvImport.plan(rest)
+        var added = addonsAdded
         var lastId: Long? = null
-        var id = System.currentTimeMillis()
+        var id = maxOf(System.currentTimeMillis(), (sources.maxOfOrNull { it.id } ?: 0L) + 1)
         fun inline(n: String, content: String) {
             val src = IptvSource(id++, n, "", isFile = false, inline = true)
             store.put(inlineKey(src.id), content.take(MAX_INLINE))
             sources = sources + src; lastId = src.id; added++
         }
-        if (plan.isM3u) inline(name, text)
+        if (plan.isM3u) inline(name, rest)
         plan.playlistLinks.forEachIndexed { i, (label, url) ->
             val src = IptvSource(id++, label.ifEmpty { if (plan.playlistLinks.size == 1) name else "$name ${i + 1}" }.take(30), url, isFile = false)
             sources = sources + src; lastId = src.id; added++
@@ -346,10 +398,13 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
             }
             inline(if (plan.playlistLinks.isEmpty()) name else "$name (channels)", m3u)
         }
+        if (addonsAdded > 0 && lastId == null) lastId = sources.last().id
         val msg = when {
-            added == 0 -> "No IPTV links found"
-            plan.isM3u -> "Added playlist \"$name\""
+            added == 0 -> if (addonList.isNotEmpty()) "Those add-ons are already added" else "No IPTV links found"
+            plan.isM3u && addonsAdded == 0 -> "Added playlist \"$name\""
             else -> listOfNotNull(
+                addonsAdded.takeIf { it > 0 }?.let { "$it add-on" + if (it > 1) "s" else "" },
+                "playlist \"$name\"".takeIf { plan.isM3u },
                 plan.playlistLinks.size.takeIf { it > 0 }?.let { "$it playlist link" + if (it > 1) "s" else "" },
                 plan.streams.size.takeIf { it > 0 }?.let { "$it channel" + if (it > 1) "s" else "" }
             ).joinToString(" and ", prefix = "Added ")
@@ -384,6 +439,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
             try { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(it.link), Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
         }
         store.put(inlineKey(id), null)
+        epgCache.remove(id)
         sources = sources.filterNot { it.id == id }
         if (sources.isEmpty()) store.clearAll() else writeSources()
         publishSources()
@@ -394,12 +450,241 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------- Xtream Codes ----------------
+
+    /** Checks a login without saving it. Returns (error, account summary). */
+    suspend fun testXtream(server: String, user: String, pass: String): Pair<String?, String?> {
+        val login = xtreamLogin(server, user, pass) ?: return "Enter the server address (like http://provider.example:8080), username and password." to null
+        return try {
+            val a = withContext(Dispatchers.IO) { Xtream.parseAccount(getText(Xtream.apiUrl(login), 2L * 1024 * 1024, http)) }
+            (if (a.expired) "This subscription has expired." else null) to a.summary()
+        } catch (e: Exception) { xtreamError(e) to null }
+    }
+
+    /** Tests the login, then saves it encrypted. Returns an error, or null when saved. */
+    suspend fun addXtream(name: String, server: String, user: String, pass: String): String? {
+        val login = xtreamLogin(server, user, pass) ?: return "Enter the server address, username and password."
+        val (err, _) = testXtream(server, user, pass)
+        if (err != null) return err
+        val src = IptvSource(System.currentTimeMillis(), name.trim().take(30).ifEmpty { login.server.substringAfter("://").substringBefore(':').take(30) }, login.toJson(), isFile = false, kind = KIND_XTREAM)
+        sources = sources + src
+        writeSources(); publishSources(); select(src.id)
+        return null
+    }
+
+    private fun xtreamLogin(server: String, user: String, pass: String): Xtream.Login? {
+        val sv = Xtream.normalizeServer(server) ?: return null
+        if (user.isBlank() || pass.isEmpty()) return null
+        return Xtream.Login(sv, user.trim(), pass)
+    }
+
+    private fun xtreamError(e: Exception): String = when (e) {
+        is Xtream.XtreamError -> e.message!!
+        is HttpError -> if (e.code == 401 || e.code == 403) "The provider refused the login (HTTP ${e.code})." else "The provider answered HTTP ${e.code}."
+        is UnknownHostException -> "Can't find that server. Check the address."
+        is SocketTimeoutException -> "The provider took too long to answer."
+        is javax.net.ssl.SSLException -> "Secure connection failed. If the provider gave an http:// address, use that."
+        else -> "Couldn't reach the provider."
+    }
+
+    private suspend fun loadXtream(src: IptvSource): M3uResult {
+        val login = Xtream.fromJson(src.link) ?: throw IOException("This saved login is unreadable. Remove it and add it again.")
+        val account = try { Xtream.parseAccount(getText(Xtream.apiUrl(login), 2L * 1024 * 1024, http)) } catch (e: Exception) { throw IOException(xtreamError(e)) }
+        _ui.update { it.copy(account = account.summary()) }
+        if (account.expired) throw IOException("This subscription has expired (${account.summary()}).")
+        val result = kotlinx.coroutines.coroutineScope {
+            val cats = async { runCatching { Xtream.parseCategories(getText(Xtream.apiUrl(login, "get_live_categories"), 8L * 1024 * 1024, http)) }.getOrDefault(emptyMap()) }
+            val live = async { getText(Xtream.apiUrl(login, "get_live_streams"), MAX_BYTES, http) }
+            Xtream.parseLive(live.await(), login, cats.await(), account)
+        }
+        return result
+    }
+
+    // ---------------- Custom add-ons ----------------
+
+    /** Add-on fetches: https only, redirects may not drop to http, 8 MB per answer. */
+    private val addonHttp: OkHttpClient by lazy { http.newBuilder().followSslRedirects(false).connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
+    /** Feeds included in the catalog, by channel index (current add-on list only). */
+    private var addonInline: Map<Int, StreamDiagnosis> = emptyMap()
+    private var addonBase: String? = null
+    private var addonHasStreams = true
+
+    /** Checks the manifest, then saves the add-on. Returns an error, or null when saved. */
+    suspend fun addAddon(name: String, input: String): String? {
+        val url = Addons.normalize(input) ?: return if (input.trim().startsWith("http://", true)) "Add-on links must be https:// (or stremio://): an add-on decides what your phone opens, so the link has to be secure."
+            else "Paste the add-on's link ending in /manifest.json (https:// or stremio://)."
+        if (sources.any { it.kind == KIND_ADDON && it.link == url }) return "That add-on is already added."
+        val m = try { withContext(Dispatchers.IO) { Addons.parseManifest(getText(url, 1024 * 1024, addonHttp), url) } }
+            catch (e: Addons.AddonError) { return e.message } catch (e: Exception) { return addonError(e) }
+        if (m.configurationRequired) return "This add-on has to be set up on its own website first. Paste the configured manifest link it gives you."
+        if (m.catalogs.isEmpty()) return "\"${m.name}\" has no TV channel catalogs (it may be for movies or series), so there's nothing to show in TV."
+        val src = IptvSource(System.currentTimeMillis(), name.trim().take(30).ifEmpty { m.name }, url, isFile = false, kind = KIND_ADDON)
+        sources = sources + src
+        writeSources(); publishSources(); select(src.id)
+        return null
+    }
+
+    private fun addonError(e: Exception): String = when (e) {
+        is Addons.AddonError -> e.message!!
+        is HttpError -> if (e.code == 404) "The add-on wasn't found (HTTP 404). The link may have changed." else "The add-on answered HTTP ${e.code}."
+        is UnknownHostException -> "Can't reach the add-on. Check your connection or the link."
+        is SocketTimeoutException -> "The add-on took too long to answer."
+        else -> "Couldn't load the add-on."
+    }
+
+    private fun loadAddon(src: IptvSource): M3uResult {
+        val m = try { Addons.parseManifest(getText(src.link, 1024 * 1024, addonHttp), src.link) } catch (e: Exception) { throw IOException(addonError(e)) }
+        val loaded = try { Addons.load(m) { u -> getText(u, 8L * 1024 * 1024, addonHttp) } } catch (e: Exception) { throw IOException(addonError(e)) }
+        addonInline = loaded.inline; addonBase = m.base; addonHasStreams = m.streams
+        if (loaded.failedPages > 0) _ui.update { it.copy(notice = "${loaded.failedPages} catalog page(s) didn't load; Reload to retry") }
+        return M3uResult(loaded.channels, loaded.truncated, 0)
+    }
+
+    /** The feeds for an add-on channel: the catalog's own, else the add-on's stream answer. */
+    private fun addonStreams(ch: IptvChannel): StreamDiagnosis {
+        val inline = addonInline[ch.index]
+        if (inline != null && inline.playable) return inline
+        val base = addonBase ?: return inline ?: StreamDiagnosis(emptyList())
+        if (!addonHasStreams) return inline ?: StreamDiagnosis(emptyList())
+        val (type, id) = Addons.ref(ch.url) ?: return StreamDiagnosis(emptyList())
+        return try { Addons.parseStreams(getText(Addons.streamUrl(base, type, id), 2L * 1024 * 1024, addonHttp)) }
+        catch (e: Exception) { throw IOException(addonError(e)) }
+    }
+
+    /** The add-on links (never M3U or Xtream logins), for sharing to another device. */
+    fun exportAddons(): String? = sources.filter { it.kind == KIND_ADDON }.takeIf { it.isNotEmpty() }?.let { list -> Addons.export(list.map { it.name to it.link }) }
+
+    private fun addAddonsQuietly(list: List<Pair<String, String>>, baseName: String): Int {
+        var id = System.currentTimeMillis(); var added = 0
+        list.forEach { (n, url) ->
+            if (sources.any { it.kind == KIND_ADDON && it.link == url }) return@forEach
+            sources = sources + IptvSource(id++, n.ifBlank { url.substringAfter("://").substringBefore('/').take(30).ifEmpty { baseName } }, url, isFile = false, kind = KIND_ADDON)
+            added++
+        }
+        return added
+    }
+
+    // ---------------- Guide (XMLTV) ----------------
+
+    /** Sets or clears an XMLTV guide link for an M3U list or add-on. Returns an error or null. */
+    fun setGuide(id: Long, link: String): String? {
+        val l = link.trim()
+        if (l.isNotEmpty() && !M3uParser.isWebUrl(l)) return "Paste the full guide link, starting with https:// (or http://)."
+        sources = sources.map { if (it.id == id) it.copy(guide = l.ifEmpty { null }) else it }
+        epgCache.remove(id)
+        writeSources(); publishSources()
+        if (_ui.value.selectedId == id) { _ui.update { it.copy(epg = emptyMap(), epgStatus = null) }; loadGuide(id) }
+        return null
+    }
+    fun guideLink(id: Long): String = sources.firstOrNull { it.id == id }?.guide ?: ""
+
+    private val epgCache = HashMap<Long, Pair<Long, Map<String, List<Epg.Prog>>>>()
+    private var epgJob: Job? = null
+
+    private fun loadGuide(id: Long, force: Boolean = false) {
+        epgJob?.cancel()
+        val src = sources.firstOrNull { it.id == id } ?: return
+        val url = when (src.kind) { KIND_XTREAM -> Xtream.fromJson(src.link)?.let(Xtream::epgUrl); else -> src.guide } ?: return
+        val wanted = channels.mapNotNull { Epg.key(it.tvgId) }.toSet()
+        if (wanted.isEmpty()) { _ui.update { it.copy(epgStatus = "Guide: these channels have no guide IDs") }; return }
+        epgCache[id]?.takeIf { !force && System.currentTimeMillis() - it.first < 6 * 3_600_000L }?.let { c -> _ui.update { it.copy(epg = c.second, epgStatus = null) }; return }
+        _ui.update { it.copy(epgStatus = "Loading guide…") }
+        epgJob = viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val g = try {
+                withContext(Dispatchers.IO) {
+                    http.newCall(Request.Builder().url(url).header("User-Agent", UA_FALLBACK).build()).execute().use { r ->
+                        if (!r.isSuccessful) throw HttpError(r.code)
+                        val body = r.body ?: throw IOException("empty")
+                        val input = CappedStream(body.byteStream(), 200L * 1024 * 1024)
+                        val stream = if (url.substringBefore('?').endsWith(".gz", true) || r.header("Content-Type")?.contains("gzip") == true) java.util.zip.GZIPInputStream(input) else input
+                        val p = org.xmlpull.v1.XmlPullParserFactory.newInstance().newPullParser()
+                        p.setInput(stream.reader(Charsets.UTF_8))
+                        Epg.parse(p, wanted, now - 3_600_000L, now + 12 * 3_600_000L)
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (_ui.value.selectedId == id) _ui.update { it.copy(epgStatus = "Guide didn't load" + ((e as? HttpError)?.let { " (HTTP ${it.code})" } ?: "")) }
+                return@launch
+            }
+            epgCache[id] = now to g
+            if (_ui.value.selectedId == id) _ui.update { it.copy(epg = g, epgStatus = if (g.isEmpty()) "Guide: no listings matched these channels" else null) }
+        }
+    }
+
+    private class CappedStream(inner: java.io.InputStream, private val max: Long) : java.io.FilterInputStream(inner) {
+        private var n = 0L
+        override fun read(): Int { val b = super.read(); if (b >= 0 && ++n > max) throw IOException("too large"); return b }
+        override fun read(b: ByteArray, off: Int, len: Int): Int { val r = super.read(b, off, len); if (r > 0) { n += r; if (n > max) throw IOException("too large") }; return r }
+    }
+
+    // ---------------- Check channels ----------------
+
+    private var healthJob: Job? = null
+    private val probeHttp: OkHttpClient by lazy { http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(7, TimeUnit.SECONDS).followSslRedirects(false).build() }
+
+    /** Tests up to 300 of the channels on screen, 8 at a time, and marks each OK, offline or unsupported. */
+    fun checkChannels() {
+        val src = sources.firstOrNull { it.id == _ui.value.selectedId } ?: presetSources.firstOrNull { it.id == _ui.value.selectedId } ?: return
+        val list = _ui.value.visible.take(300)
+        healthJob?.cancel()
+        _ui.update { u -> u.copy(checking = true, health = u.health + list.associate { it.index to Health.CHECKING }) }
+        healthJob = viewModelScope.launch {
+            val gate = kotlinx.coroutines.sync.Semaphore(8)
+            kotlinx.coroutines.coroutineScope {
+                list.forEach { ch ->
+                    launch(Dispatchers.IO) {
+                        gate.acquire()
+                        try {
+                            val h = probeChannel(src, ch)
+                            _ui.update { it.copy(health = it.health + (ch.index to h)) }
+                        } finally { gate.release() }
+                    }
+                }
+            }
+            val dead = list.count { _ui.value.health[it.index] == Health.DEAD }; val unsup = list.count { _ui.value.health[it.index] == Health.UNSUPPORTED }
+            _ui.update { it.copy(checking = false, notice = "Checked ${list.size}: ${list.size - dead - unsup} working, $dead offline" + if (unsup > 0) ", $unsup unsupported" else "") }
+        }
+    }
+
+    fun stopChecking() { healthJob?.cancel(); _ui.update { u -> u.copy(checking = false, health = u.health.filterValues { it != Health.CHECKING }) } }
+
+    private fun probeChannel(src: IptvSource, ch: IptvChannel): Health {
+        val cands = try { candidatesFor(src, ch) } catch (e: Exception) { return Health.DEAD }
+        if (!cands.playable) return Health.UNSUPPORTED
+        return if (cands.candidates.take(2).any { probe(it, thirdParty = src.kind == KIND_ADDON) }) Health.OK else Health.DEAD
+    }
+
+    private fun probe(c: StreamCandidate, thirdParty: Boolean): Boolean {
+        if (thirdParty && Streams.isLocalHost(c.url)) return false
+        val req = Request.Builder().url(c.url).header("User-Agent", c.userAgent ?: UA_FALLBACK).header("Range", "bytes=0-4095")
+            .apply { c.referrer?.let { header("Referer", it) }; c.origin?.let { header("Origin", it) } }.build()
+        return try {
+            probeHttp.newCall(req).execute().use { r ->
+                if (r.code != 200 && r.code != 206) return false
+                val head = r.body?.source()?.let { s -> s.request(512); s.buffer.snapshot().utf8().take(512) } ?: return false
+                if (c.hls || r.header("Content-Type")?.contains("mpegurl", true) == true) head.trimStart('\uFEFF', ' ', '\n', '\r').startsWith("#EXTM3U") else head.isNotEmpty()
+            }
+        } catch (e: Exception) { false }
+    }
+
+    /** Every way to play [ch] from [src], in the order to try. */
+    private fun candidatesFor(src: IptvSource, ch: IptvChannel): StreamDiagnosis = when (src.kind) {
+        KIND_ADDON -> addonStreams(ch)
+        KIND_XTREAM -> StreamDiagnosis(Xtream.candidates(ch.url))
+        else -> StreamDiagnosis(listOf(Streams.candidate(ch.url, "", ch.userAgent, ch.referrer)))
+    }
+
     // ---------------- Loading ----------------
 
     fun select(id: Long) {
         val src = allSources().firstOrNull { it.id == id } ?: return
         loadJob?.cancel()
-        _ui.update { it.copy(selectedId = id, loading = true, error = null, failover = null, group = null, query = "", tablo = if (id == TabloDirect.ID) it.tablo else null, recent = if (id == it.selectedId) it.recent else emptyList()) }
+        healthJob?.cancel(); epgJob?.cancel()
+        if (id != _ui.value.selectedId) { addonInline = emptyMap(); addonBase = null }
+        _ui.update { it.copy(selectedId = id, loading = true, error = null, failover = null, group = null, query = "", tablo = if (id == TabloDirect.ID) it.tablo else null, recent = if (id == it.selectedId) it.recent else emptyList(),
+            health = emptyMap(), checking = false, epg = if (id == it.selectedId) it.epg else emptyMap(), epgStatus = null, account = if (id == it.selectedId) it.account else null) }
         loadJob = viewModelScope.launch {
             val result = try {
                 withContext(Dispatchers.IO) {
@@ -409,12 +694,15 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                         src.id == TransmissionTv.ID -> loadTransmission(force = forceRefresh.also { forceRefresh = false })
                         src.id == HomeTv.ID -> loadHomeTv()
                         src.id == TabloDirect.ID -> loadTablo()
+                        src.kind == KIND_XTREAM -> loadXtream(src)
+                        src.kind == KIND_ADDON -> loadAddon(src)
                         else -> fetch(src)
                     }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _ui.update { it.copy(loading = false, error = if (src.id == HomeTv.ID) homeError(e) else if (src.id == TabloDirect.ID) (e.message ?: "Couldn't reach Tablo2Plex") else describe(e),
+                _ui.update { it.copy(loading = false, error = if (src.id == HomeTv.ID) homeError(e) else if (src.id == TabloDirect.ID) (e.message ?: "Couldn't reach Tablo2Plex")
+                    else if (src.kind != KIND_M3U && e is IOException && e.message != null) e.message else describe(e),
                     failover = when (src.id) { HomeTv.ID -> TabloDirect.ID; TabloDirect.ID -> HomeTv.ID.takeIf { homeOn() }; else -> null }) }
                 return@launch
             }
@@ -430,10 +718,12 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             refilter()
+            if (src.kind == KIND_XTREAM || src.guide != null) loadGuide(src.id, force = guideRefresh.also { guideRefresh = false })
         }
     }
 
-    fun reload() { publishSources(); _ui.value.selectedId?.let { forceRefresh = true; select(it) } }
+    private var guideRefresh = false
+    fun reload() { publishSources(); _ui.value.selectedId?.let { forceRefresh = true; guideRefresh = true; select(it) } }
 
     // ---------------- Antenna · Tablo direct ----------------
 
@@ -533,6 +823,19 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     private class HttpError(val code: Int) : IOException("HTTP $code")
 
+    /** A JSON / text answer, capped at [max] bytes. Provider calls send a media-player user agent (some panels refuse others). */
+    private fun getText(url: String, max: Long, client: OkHttpClient): String {
+        val ua = if (client === http) UA_FALLBACK else UA
+        client.newCall(Request.Builder().url(url).header("User-Agent", ua).header("Accept", "application/json, */*").build()).execute().use { r ->
+            if (!r.isSuccessful) throw HttpError(r.code)
+            val body = r.body ?: throw IOException("empty")
+            if (body.contentLength() > max) throw IOException("too large")
+            val src = body.source(); src.request(max + 1)
+            if (src.buffer.size > max) throw IOException("too large")
+            return src.buffer.readUtf8()
+        }
+    }
+
     /** User-facing error text: never includes the link, host or login. */
     private fun homeError(e: Exception): String = when {
         e.message?.startsWith("Home server") == true -> e.message!!
@@ -582,11 +885,96 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     fun play(ch: IptvChannel) {
         triedHls = false
         stopVlc()
+        candJob?.cancel(); candWatch?.cancel(); cands = emptyList(); _ui.update { it.copy(feed = null) }
         _ui.update { u -> u.copy(playing = ch, playError = null, recent = (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8)) }
         tuneJob?.cancel(); releaseTuner()
         if (ch.url.startsWith(HomeTv.SCHEME)) { homeRetries = 0; tuneHome(ch); return }
         if (isTablo(ch)) { startTablo(ch); return }
-        start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
+        val src = sources.firstOrNull { it.id == _ui.value.selectedId }
+        when (src?.kind) {
+            KIND_XTREAM -> { player.stop(); playFeeds(ch, StreamDiagnosis(Xtream.candidates(ch.url))) }
+            KIND_ADDON -> {
+                player.stop()
+                _ui.update { it.copy(buffering = true, feed = "Finding streams…") }
+                candJob = viewModelScope.launch {
+                    val d = try { withContext(Dispatchers.IO) { addonStreams(ch) } } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        if (_ui.value.playing?.index == ch.index) _ui.update { it.copy(buffering = false, feed = null, playError = e.message ?: "The add-on didn't answer.") }
+                        return@launch
+                    }
+                    if (_ui.value.playing?.index == ch.index) playFeeds(ch, d)
+                }
+            }
+            else -> start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
+        }
+    }
+
+    // ---------------- Several feeds per channel, with automatic fallback ----------------
+
+    private var cands: List<StreamCandidate> = emptyList()
+    private var candIdx = 0
+    private var candJob: Job? = null
+    private var candWatch: Job? = null
+
+    private fun playFeeds(ch: IptvChannel, d: StreamDiagnosis) {
+        if (!d.playable) {
+            _ui.update { it.copy(buffering = false, feed = null, playError = d.message(), health = it.health + (ch.index to Health.UNSUPPORTED)) }
+            return
+        }
+        cands = d.candidates; candIdx = 0
+        tryFeed(ch)
+    }
+
+    private fun tryFeed(ch: IptvChannel) {
+        val c = cands.getOrNull(candIdx) ?: return
+        triedHls = false
+        _ui.update { it.copy(feed = if (cands.size > 1) "Feed ${candIdx + 1} of ${cands.size}" + (c.label.takeIf { l -> l.isNotBlank() }?.let { l -> " · $l" } ?: "") else null) }
+        startFeed(ch, c)
+        candWatch?.cancel()
+        candWatch = viewModelScope.launch {
+            kotlinx.coroutines.delay(20_000)
+            if (_ui.value.playing?.index == ch.index && player.playbackState != Player.STATE_READY) nextFeed(ch, "no picture after 20 seconds")
+        }
+    }
+
+    private fun startFeed(ch: IptvChannel, c: StreamCandidate, forceHls: Boolean = c.hls) {
+        val headers = buildMap { c.referrer?.let { put("Referer", it) }; c.origin?.let { put("Origin", it) } }
+        val ds = OkHttpDataSource.Factory(http).setUserAgent(c.userAgent ?: UA_FALLBACK).setDefaultRequestProperties(headers)
+        val item = MediaItem.Builder().setUri(c.url)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setArtist(ch.group).build())
+            .apply { if (forceHls) setMimeType(MimeTypes.APPLICATION_M3U8) else if (c.ts) setMimeType(MimeTypes.VIDEO_MP2T) }
+            .build()
+        player.setMediaSource(DefaultMediaSourceFactory(ds).createMediaSource(item))
+        player.prepare(); player.play()
+    }
+
+    /** Moves to the channel's next feed; when none are left, says why it can't play. */
+    private fun nextFeed(ch: IptvChannel, reason: String) {
+        candWatch?.cancel()
+        if (candIdx + 1 < cands.size) {
+            candIdx++
+            _ui.update { it.copy(playError = "Feed $candIdx: $reason. Trying feed ${candIdx + 1} of ${cands.size}…") }
+            tryFeed(ch)
+            return
+        }
+        val n = cands.size
+        player.stop()
+        _ui.update { it.copy(buffering = false, health = it.health + (ch.index to Health.DEAD),
+            playError = (if (n > 1) "All $n feeds failed (last: $reason)." else "Can't play this channel: $reason.") + " It may be offline, blocked in your region, or need an app this source was made for.") }
+    }
+
+    private fun reasonOf(error: PlaybackException): String {
+        val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return when {
+            http == 401 || http == 403 -> "refused (HTTP $http)"
+            http == 404 || http == 410 -> "not found (HTTP $http)"
+            http != null -> "HTTP $http"
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "server unreachable"
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> "unsupported format"
+            error.errorCode == PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED || error.errorCode in 6000..6999 -> "copy-protected (DRM)"
+            error.errorCode in 4000..4999 -> "this device can't decode it"
+            else -> error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+        }
     }
 
     private fun isTablo(ch: IptvChannel) = _ui.value.selectedId == TabloDirect.ID && ch.url.contains(":${TabloDirect.PORT}/channel/")
@@ -662,6 +1050,12 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onError(error: PlaybackException) {
         val ch = _ui.value.playing
+        if (ch != null && cands.isNotEmpty()) {
+            val c = cands[candIdx]
+            val parse = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+            if (parse && !triedHls && !c.hls) { triedHls = true; startFeed(ch, c, forceHls = true); return }
+            nextFeed(ch, reasonOf(error)); return
+        }
         // Many provider links have no extension; if it isn't a plain TS/MP4 stream, try it as HLS once.
         val parse = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
@@ -699,10 +1093,11 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         play(list[((if (i < 0) 0 else i + dir) % list.size + list.size) % list.size])
     }
 
-    fun stop() { stopVlc(); tuneJob?.cancel(); player.stop(); player.clearMediaItems(); releaseTuner(); _ui.update { it.copy(playing = null, playError = null) } }
+    fun stop() { stopVlc(); candJob?.cancel(); candWatch?.cancel(); cands = emptyList(); _ui.update { it.copy(feed = null) }; tuneJob?.cancel(); player.stop(); player.clearMediaItems(); releaseTuner(); _ui.update { it.copy(playing = null, playError = null) } }
     fun onBackgrounded() { player.pause(); if (_ui.value.vlc) vlc.pause() }
 
     override fun onCleared() {
+        healthJob?.cancel(); epgJob?.cancel(); candJob?.cancel(); candWatch?.cancel()
         vlc.release()
         releaseTuner()
         player.release()

@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -84,6 +88,8 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
     var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Long?>(null) }
     var tabloAddr by remember { mutableStateOf(false) }
+    var guideFor by remember { mutableStateOf<Long?>(null) }
+    var exporting by remember { mutableStateOf(false) }
     var guideView by rememberSaveable { mutableStateOf(true) }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -101,7 +107,8 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                 Text(
                     "\"${p.name}\" has " + listOfNotNull(
                         p.playlists.takeIf { it > 0 }?.let { "$it playlist link(s)" },
-                        p.channels.takeIf { it > 0 }?.let { "$it channel(s)" }
+                        p.channels.takeIf { it > 0 }?.let { "$it channel(s)" },
+                        p.addons.takeIf { it > 0 }?.let { "$it add-on(s)" }
                     ).joinToString(" and ") + ". Save them on this phone (encrypted)?"
                 )
             },
@@ -186,6 +193,8 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                     current.id == com.jaygordonai.audioverse.app.iptv.TransmissionTv.ID ->
                         "AudioVerse's own lineup (Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa), built on this device from public lists. Refreshes every 12 h; Reload to rebuild."
                     current.preset -> "Public list, unofficial and community-run: some channels may be offline"
+                    current.xtream -> (s.account?.let { "Xtream login · $it" } ?: "Xtream Codes login, saved encrypted on this device") + if (current.plainHttp) ". ⚠ The server is http://, so the login travels unencrypted." else ""
+                    current.addon -> "Custom add-on (third-party). Its publisher picks the channels and sees which ones you open; AudioVerse doesn't vet it."
                     current.plainHttp -> "⚠ This link is http://, so your login travels unencrypted. Use an https link if your provider has one."
                     else -> "Saved encrypted on this device"
                 },
@@ -195,8 +204,18 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                 if (s.tablo != null) TextButton(onClick = { guideView = !guideView }) { Text(if (guideView) "List" else "Guide", color = AV.Amber, fontSize = 12.sp) }
                 TextButton(onClick = { tabloAddr = true }) { Text("Address", color = AV.Amber, fontSize = 12.sp) }
             }
-            TextButton(onClick = vm::reload) { Text("Reload", color = AV.Amber, fontSize = 12.sp) }
+            TextButton(onClick = vm::reload) { Text(if (current.addon) "Refresh" else "Reload", color = AV.Amber, fontSize = 12.sp) }
             if (!current.preset && !current.home && !current.tablo) TextButton(onClick = { removing = current.id }) { Text("Remove", color = AV.TextMuted, fontSize = 12.sp) }
+        }
+        if (!compact && !current.home && !current.tablo && s.error == null && !s.loading) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                s.epgStatus ?: if (s.health.isNotEmpty() && !s.checking) "● working  ● offline  ● unsupported" else "",
+                color = AV.TextMuted, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (s.checking) TextButton(onClick = vm::stopChecking) { Text("Stop check", color = AV.Amber, fontSize = 12.sp) }
+            else TextButton(onClick = vm::checkChannels) { Text("Check channels", color = AV.Amber, fontSize = 12.sp) }
+            if (!current.preset && !current.xtream && current.id != com.jaygordonai.audioverse.app.iptv.TransmissionTv.ID) TextButton(onClick = { guideFor = current.id }) { Text("Guide link", color = AV.Amber, fontSize = 12.sp) }
+            if (current.addon) TextButton(onClick = { exporting = true }) { Text("Export", color = AV.Amber, fontSize = 12.sp) }
         }
         if (!compact && (s.hiddenAdult > 0 || s.showAdult)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -212,7 +231,7 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
                 Column(Modifier.weight(1f)) {
                     Text(ch.name, color = AV.Text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        s.playError ?: if (s.buffering) "Loading…" else ch.group,
+                        s.playError ?: listOfNotNull(if (s.buffering) "Loading…" else ch.group, s.feed).joinToString(" · "),
                         color = if (s.playError != null) AV.Warn else AV.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -267,6 +286,40 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
             dismissButton = { TextButton(onClick = { tabloAddr = false }) { Text("Cancel") } }
         )
     }
+    guideFor?.let { id ->
+        var link by remember { mutableStateOf(vm.guideLink(id)) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { guideFor = null },
+            title = { Text("TV guide link (XMLTV)") },
+            text = {
+                Column {
+                    Text("Paste an XMLTV guide link (.xml or .xml.gz) whose channel IDs match this list's tvg-id tags. Leave it empty to remove the guide. Xtream logins find their guide automatically.", fontSize = 13.sp)
+                    OutlinedTextField(link, { link = it.take(2000); err = null }, singleLine = true, placeholder = { Text("https://…/guide.xml") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), colors = fieldColors())
+                    err?.let { Text(it, color = AV.Warn, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { err = vm.setGuide(id, link); if (err == null) guideFor = null }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { guideFor = null }) { Text("Cancel") } }
+        )
+    }
+    if (exporting) {
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = { exporting = false },
+            title = { Text("Export your add-ons?") },
+            text = { Text("Shares your add-on links (never your M3U links or Xtream logins) so you can import them on another device: paste them into + Add → Paste a list. A configured add-on's link can contain your account key for that add-on, so send it only to yourself.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    exporting = false
+                    vm.exportAddons()?.let { json ->
+                        context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, json), "Export add-ons"))
+                    }
+                }) { Text("Share") }
+            },
+            dismissButton = { TextButton(onClick = { exporting = false }) { Text("Cancel") } }
+        )
+    }
     removing?.let { id ->
         val name = s.sources.firstOrNull { it.id == id }?.name ?: ""
         AlertDialog(
@@ -298,27 +351,47 @@ private fun ChannelBrowser(s: IptvUi, vm: IptvViewModel) {
         Spacer(Modifier.height(4.dp))
         if (s.visible.isEmpty()) Text("No channels match.", color = AV.TextMuted, modifier = Modifier.padding(top = 8.dp))
         val listState = rememberLazyListState()
+        // Guide lines move on by the minute.
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(s.epg.isNotEmpty()) { while (s.epg.isNotEmpty()) { kotlinx.coroutines.delay(60_000); now = System.currentTimeMillis() } }
         LaunchedEffect(s.playing?.index) {
             val i = s.visible.indexOfFirst { it.index == s.playing?.index }
             if (i >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == i }) listState.animateScrollToItem((i - 1).coerceAtLeast(0))
         }
         LazyColumn(Modifier.fillMaxWidth(), state = listState) {
-            items(s.visible, key = { it.index }) { ch -> ChannelRow(ch, playing = s.playing?.index == ch.index, fav = vm.favKey(ch) in s.favorites, onFav = { vm.toggleFavorite(ch) }) { vm.play(ch) } }
+            items(s.visible, key = { it.index }) { ch ->
+                ChannelRow(ch, playing = s.playing?.index == ch.index, fav = vm.favKey(ch) in s.favorites, onFav = { vm.toggleFavorite(ch) },
+                    health = s.health[ch.index], guide = if (s.epg.isEmpty()) null else com.jaygordonai.audioverse.app.iptv.Epg.nowNext(s.epg[com.jaygordonai.audioverse.app.iptv.Epg.key(ch.tvgId)], now, ::clock)) { vm.play(ch) }
+            }
             item { Spacer(Modifier.height(12.dp)) }
         }
     }
 }
 
 @Composable
-private fun ChannelRow(ch: IptvChannel, playing: Boolean, fav: Boolean = false, onFav: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun clock(t: Long): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(t))
+
+@Composable
+private fun ChannelRow(ch: IptvChannel, playing: Boolean, fav: Boolean = false, onFav: (() -> Unit)? = null,
+                       health: com.jaygordonai.audioverse.app.iptv.Health? = null, guide: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (playing) AV.SurfaceHigh else AV.Ground)
             .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        health?.let { h ->
+            val (color, label) = when (h) {
+                com.jaygordonai.audioverse.app.iptv.Health.OK -> Color(0xFF4CAF50) to "Working"
+                com.jaygordonai.audioverse.app.iptv.Health.DEAD -> Color(0xFFE5484D) to "Offline"
+                com.jaygordonai.audioverse.app.iptv.Health.UNSUPPORTED -> Color(0xFF9E9E9E) to "No playable stream"
+                com.jaygordonai.audioverse.app.iptv.Health.CHECKING -> AV.TextMuted to "Checking"
+            }
+            Text(if (h == com.jaygordonai.audioverse.app.iptv.Health.CHECKING) "○" else "●", color = color, fontSize = 12.sp,
+                modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = label })
+        }
         Column(Modifier.weight(1f)) {
             Text(ch.name, color = if (playing) AV.Amber else AV.Text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(ch.group, color = AV.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(guide ?: ch.group, color = AV.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onFav != null) Text(if (fav) "★" else "☆", color = if (fav) AV.Amber else AV.TextMuted, fontSize = 20.sp,
             modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = if (fav) "Remove from favorites" else "Add to favorites", onClick = onFav).padding(horizontal = 10.dp, vertical = 4.dp))
@@ -346,7 +419,11 @@ private fun AddSourceCard(vm: IptvViewModel, onDone: () -> Unit, inDialog: Boole
         (if (inDialog) Modifier else Modifier.fillMaxWidth().background(AV.Surface, RoundedCornerShape(16.dp)).border(1.dp, AV.Line, RoundedCornerShape(16.dp)).padding(16.dp)),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (!inDialog) Text("Add your IPTV playlist", color = AV.Text, fontWeight = FontWeight.SemiBold)
+        if (!inDialog) Text("Add a TV source", color = AV.Text, fontWeight = FontWeight.SemiBold)
+        var mode by rememberSaveable { mutableStateOf("m3u") }
+        ChipRow(listOf("m3u" to "M3U link / file", "xtream" to "Xtream login", "addon" to "Add-on"), mode) { mode = it }
+        if (mode == "xtream") { XtreamForm(vm, onDone); return@Column }
+        if (mode == "addon") { AddonForm(vm, onDone); return@Column }
         Text(
             "Paste your provider's M3U link (for example from Gamma). It's saved encrypted on this phone only and shown by name. It never goes to GitHub or into backups.",
             color = AV.TextMuted, fontSize = 12.sp
@@ -395,6 +472,70 @@ private fun AddSourceCard(vm: IptvViewModel, onDone: () -> Unit, inDialog: Boole
             }) { Text("Import list") }
         }
     }
+}
+
+/** Xtream Codes login: server, username, password. Tested before saving; the password field is masked. */
+@Composable
+private fun XtreamForm(vm: IptvViewModel, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var ok by remember { mutableStateOf<String?>(null) }
+    Text("Your IPTV provider's Xtream Codes details. Live channels come with the provider's categories and TV guide. Saved encrypted on this phone only and sent only to that server.", color = AV.TextMuted, fontSize = 12.sp)
+    OutlinedTextField(name, { name = it.take(30) }, singleLine = true, label = { Text("Name (optional)") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+    OutlinedTextField(server, { server = it.take(200); msg = null; ok = null }, singleLine = true, label = { Text("Server (e.g. http://provider.example:8080)") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    OutlinedTextField(user, { user = it.take(120); msg = null; ok = null }, singleLine = true, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation())
+    OutlinedTextField(pass, { pass = it.take(120); msg = null; ok = null }, singleLine = true, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show", color = AV.Amber, fontSize = 12.sp) } })
+    if (server.trim().let { it.startsWith("http://", true) || (it.isNotEmpty() && !it.contains("://")) })
+        Text("http:// server: your username and password travel unencrypted on every channel change. Use the provider's https address if it has one, and prefer home Wi-Fi.", color = AV.Warn, fontSize = 12.sp)
+    ok?.let { Text("✓ $it", color = AV.Amber, fontSize = 12.sp) }
+    msg?.let { Text(it, color = AV.Warn, fontSize = 12.sp) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotEmpty(), onClick = {
+            busy = true; scope.launch { val (e, a) = vm.testXtream(server, user, pass); msg = e; ok = a; busy = false }
+        }) { Text(if (busy) "Testing…" else "Test connection", color = AV.Amber) }
+        Button(enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotEmpty(), onClick = {
+            busy = true; scope.launch {
+                val e = vm.addXtream(name, server, user, pass); busy = false
+                if (e == null) { pass = ""; user = ""; server = ""; onDone() } else msg = e
+            }
+        }) { Text("Save") }
+    }
+}
+
+/** A custom add-on: one https:// or stremio:// manifest link. Checked before saving. */
+@Composable
+private fun AddonForm(vm: IptvViewModel, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    Text(
+        "Paste a TV add-on link ending in /manifest.json (https:// or stremio://). AudioVerse includes no add-ons and doesn't check what they offer: " +
+            "the add-on's publisher chooses the channels, sees which ones you open, and is responsible for having the rights to them. Add only ones you trust.",
+        color = AV.TextMuted, fontSize = 12.sp
+    )
+    OutlinedTextField(name, { name = it.take(30) }, singleLine = true, label = { Text("Name (optional)") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+    OutlinedTextField(link, { link = it.take(2000); msg = null }, singleLine = true, label = { Text("Add-on link") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    msg?.let { Text(it, color = AV.Warn, fontSize = 12.sp) }
+    Button(enabled = !busy && link.isNotBlank(), onClick = {
+        busy = true; scope.launch {
+            val e = vm.addAddon(name, link); busy = false
+            if (e == null) { link = ""; name = ""; onDone() } else msg = e
+        }
+    }) { Text(if (busy) "Checking…" else "Add add-on") }
+    Text("Have an export from another device? Use M3U link / file → Paste a list.", color = AV.TextMuted, fontSize = 11.sp)
 }
 
 /**

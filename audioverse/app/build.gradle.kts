@@ -12,8 +12,8 @@ android {
         applicationId = "com.jaygordonai.audioverse"
         minSdk = 29
         targetSdk = 35
-        versionCode = 43
-        versionName = "0.22.3-alpha"
+        versionCode = 44
+        versionName = "0.23.0-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Media Capture bundles Python + yt-dlp + FFmpeg per CPU type: phones (arm64), older Onn / Google TV boxes (armv7), emulator (x86_64).
     }
@@ -80,6 +80,9 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.6.5")
 
     testImplementation(libs.junit)
+    // Real org.json and an XML pull parser for unit tests (android.jar only has stubs).
+    testImplementation("org.json:json:20240303")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }
