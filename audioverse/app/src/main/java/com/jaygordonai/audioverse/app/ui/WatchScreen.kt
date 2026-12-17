@@ -374,12 +374,22 @@ private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boo
                 title = { Text("Play a video link") },
                 text = {
                     Column {
-                        Text("A direct public video (MP4, MKV, WebM) or HLS .m3u8 link. Links with a username or password inside are refused.", fontSize = 12.sp)
+                        Text("A direct public video (MP4, MKV, WebM) or HLS .m3u8 link. YouTube links open in the YouTube app. Links with a username or password inside are refused.", fontSize = 12.sp)
                         OutlinedTextField(value = link, onValueChange = { link = it.take(2000) }, singleLine = true, label = { Text("https://…") })
                         if (err.isNotBlank()) Text(err, color = AV.Warn, fontSize = 12.sp)
                     }
                 },
-                confirmButton = { TextButton(onClick = { val e = vm.openUrl(link); if (e != null) err = e else { urlDialog = false; channel = null } }) { Text("Play") } },
+                confirmButton = {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    TextButton(onClick = {
+                        // YouTube serves no direct video file, so its links open in the YouTube app (or browser) instead.
+                        val host = runCatching { android.net.Uri.parse(link.trim()).host?.lowercase()?.removePrefix("www.")?.removePrefix("m.")?.removePrefix("music.") }.getOrNull()
+                        if (host == "youtu.be" || host == "youtube.com") {
+                            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link.trim()))) }
+                                .onSuccess { urlDialog = false }.onFailure { err = "Couldn't open YouTube on this phone." }
+                        } else { val e = vm.openUrl(link); if (e != null) err = e else { urlDialog = false; channel = null } }
+                    }) { Text("Play") }
+                },
                 dismissButton = { TextButton(onClick = { urlDialog = false }) { Text("Cancel") } }
             )
         }

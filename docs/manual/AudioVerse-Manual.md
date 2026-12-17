@@ -1,6 +1,6 @@
 ---
 title: AudioVerse Manual
-version: 0.23.1-alpha
+version: 0.23.2-alpha
 date: 2026-12-17
 ---
 
@@ -11,6 +11,10 @@ AudioVerse is one app for your music, world radio, live TV, video, a two-deck DJ
 Every tab has a quick card of its own: it appears the first time you open the tab after an update, and you can bring it back any time by tapping the tab you're already on at the bottom of the screen.
 
 ## What's new
+
+### 0.23.2
+
+- YouTube links: in Video › Play a link they open in the YouTube app; in the browser edition they play in YouTube's own player.
 
 ### 0.23.1
 
@@ -133,7 +137,7 @@ Podcast-style recording: your mic over a music bed, with 10–20 second sound pa
 
 ### Watching
 
-- Play a video from your phone or a video link (direct MP4, WebM or HLS).
+- Play a video from your phone or a video link (direct MP4, WebM or HLS). YouTube links open in the YouTube app.
 - Speed 0.25× to 3×, −10s / +10s, and resume where you left off (the last 100 videos).
 - Subtitles: tap Subtitles and pick an SRT, VTT or SSA file.
 - Full goes full screen; turn the phone sideways for landscape.
