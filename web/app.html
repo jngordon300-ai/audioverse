@@ -139,7 +139,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
     <button data-tab="files">Files</button>
-    <div class="foot">Browser edition · v0.22.4 YouTube links<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.23.0 Remember on this device<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -575,10 +575,87 @@ const tvVisible = () => { const q = S.tv.q.trim().toLowerCase(); return S.tv.cha
 function tvAddLink(name, url){
   if (!isWeb(url)) return "Paste the full link, starting with http:// or https://";
   const src = { id: "u" + Date.now(), name: (name || "My IPTV").slice(0, 30), url };
-  S.tv.sources.push(src); tvSelect(src.id); return "";
+  S.tv.sources.push(src); tvSelect(src.id); tvPersist(); return "";
 }
 function tvAddText(name, text){
-  const src = { id: "u" + Date.now(), name: (name || "Pasted list").slice(0, 30), text }; S.tv.sources.push(src); tvSelect(src.id);
+  const src = { id: "u" + Date.now(), name: (name || "Pasted list").slice(0, 30), text }; S.tv.sources.push(src); tvSelect(src.id); tvPersist();
+}
+
+
+// ---------------- Remember on this device (TV playlists) ----------------
+// Public lists (no login in the link) are saved as they are. Links with a login (Xtream get.php, ?username=&password=,
+// tokens) are saved only inside an AES-GCM vault whose key is derived from the user's passcode (PBKDF2-SHA256, 310k rounds).
+// The key lives in memory for this visit only; the passcode is never stored. Everything stays in this browser (IndexedDB).
+const TVR = { on: store.get("av.tv.remember", true), key: null, salt: null, locked: false, vault: null, pending: null };
+function tvHasLogin(s){
+  const chk = u => { try { const x = new URL(u); return !!(x.username || x.password || /\/(get|player_api|xmltv)\.php$/i.test(x.pathname) || /\/(live|movie|series|timeshift)\/[^/]+\/[^/]+\/[^/]+/i.test(x.pathname) || /[?&](username|password|user|pass|pwd|token|key|auth|sig|signature)=/i.test(x.search)); } catch { return false; } };
+  return s.url ? chk(s.url) : String(s.text || "").split(/\r?\n/).some(l => { l = l.trim(); return /^https?:\/\//i.test(l) && chk(l); });
+}
+const b64 = a => { const u = new Uint8Array(a); let r = ""; for (let i = 0; i < u.length; i += 0x8000) r += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(r); };
+const unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+async function tvKey(pass, salt){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function tvSeal(key, salt, obj){ const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj))); return { v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct) }; }
+async function tvOpenVault(key, v){ return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(v.iv) }, key, unb64(v.ct)))); }
+function tvMerge(list){ (Array.isArray(list) ? list : []).forEach(p => { if (p && p.id && (p.url ? isWeb(p.url) : typeof p.text === "string") && !S.tv.sources.some(x => x.id === p.id)) S.tv.sources.push({ id: String(p.id), name: String(p.name || "Playlist").slice(0, 30), ...(p.url ? { url: p.url } : { text: p.text }) }); }); }
+async function tvPersist(){
+  if (!TVR.on) return;
+  const pub = S.tv.sources.filter(x => !tvHasLogin(x)), sec = S.tv.sources.filter(tvHasLogin);
+  await idb.set("tv.public", pub);
+  if (TVR.locked) return;                       // the vault is rewritten only after it's unlocked
+  if (sec.length && !TVR.key) { tvPassModal("set"); return; }
+  if (TVR.key) await idb.set("tv.vault", sec.length ? await tvSeal(TVR.key, TVR.salt, sec) : null);
+}
+async function tvRestore(){
+  if (!TVR.on) return;
+  try { tvMerge(await idb.get("tv.public")); const v = await idb.get("tv.vault"); if (v && v.ct) { TVR.vault = v; TVR.locked = true; } } catch {}
+  if (S.tab === "tv") render();
+}
+function tvPassModal(mode, err){
+  const imp = mode === "import";
+  modal(`<h3>${mode === "set" ? "Choose a passcode" : imp ? "Passcode for this backup" : "Unlock saved playlists"}</h3>
+    <div class="mut" style="font-size:12px">${mode === "set" ? "Playlists whose links contain a login are saved encrypted with this passcode. You'll enter it once per visit. It can't be recovered: if you forget it, re-add those playlists." : imp ? "This backup's provider logins are encrypted. Enter the passcode that was used when it was exported." : "Your provider playlists are saved encrypted on this device. Public lists are already loaded."}</div>
+    <input type="password" id="tvPass" placeholder="Passcode" autocomplete="off" style="margin-top:8px">
+    ${mode === "set" ? '<input type="password" id="tvPass2" placeholder="Type it again" autocomplete="off" style="margin-top:6px">' : ""}
+    <div class="warn" id="tvPassErr">${esc(err || "")}</div>
+    <div class="row" style="margin-top:8px"><button class="pri" data-act="tvpass" data-k="${mode}">${mode === "set" ? "Save" : "Unlock"}</button>
+    ${mode === "unlock" ? '<button data-act="tvforget">Forget saved logins</button>' : ""}<span class="grow"></span><button data-act="tvpasscancel" data-k="${mode}">${mode === "set" ? "Not now" : "Cancel"}</button></div>`);
+  setTimeout(() => $("#tvPass")?.focus(), 0);
+}
+async function tvPassSubmit(mode){
+  const pass = $("#tvPass")?.value || "", e = m => { const el = $("#tvPassErr"); if (el) el.textContent = m; };
+  if (pass.length < 6) return e("Use at least 6 characters.");
+  if (mode === "set") {
+    if (pass !== ($("#tvPass2")?.value || "")) return e("The two passcodes don't match.");
+    TVR.salt = crypto.getRandomValues(new Uint8Array(16)); TVR.key = await tvKey(pass, TVR.salt); TVR.locked = false;
+    modal(""); await tvPersist(); render(); return;
+  }
+  if (mode === "unlock") {
+    try { const salt = unb64(TVR.vault.salt), key = await tvKey(pass, salt); const list = await tvOpenVault(key, TVR.vault);
+      TVR.key = key; TVR.salt = salt; TVR.locked = false; tvMerge(list); modal(""); await tvPersist(); render(); }
+    catch { e("Wrong passcode."); } return;
+  }
+  if (mode === "import") {
+    try { const v = TVR.pending.vault, salt = unb64(v.salt), key = await tvKey(pass, salt); const list = await tvOpenVault(key, v);
+      if (!TVR.key && !TVR.locked) { TVR.key = key; TVR.salt = salt; }   // first device setup: adopt the backup's passcode
+      tvMerge(list); TVR.pending = null; modal(""); await tvPersist(); render(); }
+    catch { e("Wrong passcode for this backup."); }
+  }
+}
+async function tvExport(withLogins){
+  if (withLogins && TVR.locked) { tvPassModal("unlock"); return; }
+  const out = { audioverse_tv: 1, exported: new Date().toISOString(), public: S.tv.sources.filter(x => !tvHasLogin(x)) };
+  const sec = S.tv.sources.filter(tvHasLogin);
+  if (withLogins && sec.length) { if (!TVR.key) { tvPassModal("set"); return; } out.vault = await tvSeal(TVR.key, TVR.salt, sec); }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+  a.download = "audioverse-tv-sources.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); modal("");
+}
+async function tvImportFile(f){
+  let o; try { o = JSON.parse(await f.text()); if (!o || o.audioverse_tv !== 1) throw 0; } catch { modal(`<h3>Import</h3><div class="warn">That isn't an AudioVerse TV backup.</div><div class="row"><span class="grow"></span><button data-act="close">Close</button></div>`); return; }
+  tvMerge(o.public); await tvPersist(); render();
+  if (o.vault && o.vault.ct) { if (TVR.locked) { modal(""); tvPassModal("unlock", "Unlock this device's saved logins first, then import again."); return; } TVR.pending = o; tvPassModal("import"); }
 }
 
 // ---------------- Home TV (Jellyfin Live TV; Emby still works) ----------------
@@ -802,12 +879,13 @@ const VIEWS = {
       <div class="chips"><span class="chip ${!T.group ? "on" : ""}" data-act="tvgroup" data-k="">All (${T.channels.length})</span>${favN ? `<span class="chip ${T.group === FAVG ? "on" : ""}" data-act="tvgroup" data-k="${FAVG}">${FAVG} (${favN})</span>` : ""}${Object.entries(groups).slice(0, 300).map(([g, n]) => `<span class="chip ${T.group === g ? "on" : ""}" data-act="tvgroup" data-k="${esc(g)}">${esc(g)} (${n})</span>`).join("")}</div>
       <div class="list">${vis.slice(0, 10000).map((c, i) => `<div class="item ${T.playing?.i === c.i ? "on" : ""}" data-act="tvplay" data-i="${i}"><div class="grow"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.tablo ? (tabloNowNext(c) || c.group) + (c.ota ? " · antenna" : "") : c.group)}</div></div><button class="icon" data-act="tvfav" data-i="${i}" title="${isFav(c) ? "Remove from favorites" : "Add to favorites"}" style="${isFav(c) ? "color:#f5a623" : ""}">${isFav(c) ? "★" : "☆"}</button><span class="badge">${T.playing?.i === c.i ? "ON" : "▶"}</span></div>`).join("")}</div>`;
     return `<div class="row"><div class="grow"><h2>TV</h2><div class="sub">${T.loading ? "Loading channels…" : T.channels.length ? `${T.channels.length} channels` : "IPTV playlists (M3U)"}</div></div>${T.playing ? '<button class="link" data-act="tvlists" data-k="0">Hide ▴</button>' : ""}<select class="link" data-act="tvapp" aria-label="Open a streaming service" style="width:auto"><option value="">Apps ▾</option>${STREAM_SITES.map(a => `<option value="${a[1]}">${a[0]} ↗</option>`).join("")}</select><button data-act="tvadd">+ Add playlist</button></div>
-      <div class="mut" style="font-size:12px">Your playlists</div><div class="chips"><span class="chip ${T.sel === HOME_ID ? "on" : ""}" data-act="tvsel" data-k="${HOME_ID}">Home TV · Jellyfin</span><span class="chip ${T.sel === TABLO_ID ? "on" : ""}" data-act="tvsel" data-k="${TABLO_ID}">Antenna · Tablo</span>${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>
+      ${TVR.locked ? `<div class="card row"><span class="grow">🔒 Your provider playlists are saved and locked.</span><button class="pri" data-act="tvunlock">Unlock</button></div>` : ""}
+      <div class="row mut" style="font-size:12px"><span class="grow">Your playlists</span><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-act="tvremember" data-k="${TVR.on ? "0" : "1"}" ${TVR.on ? "checked" : ""}>Remember on this device</label><button class="link" data-act="tvbackup">Backup</button></div><div class="chips"><span class="chip ${T.sel === HOME_ID ? "on" : ""}" data-act="tvsel" data-k="${HOME_ID}">Home TV · Jellyfin</span><span class="chip ${T.sel === TABLO_ID ? "on" : ""}" data-act="tvsel" data-k="${TABLO_ID}">Antenna · Tablo</span>${mine.map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>
       ${T.sel === HOME_ID ? homeCard() : ""}${T.sel === TABLO_ID ? tabloCard() : ""}
       ${T.freeOn ? `<div class="row mut" style="font-size:12px"><span class="grow">Free channels (no login, third-party)</span><button class="link" data-act="tvfree" data-k="0">Turn off</button></div>
       <div class="chips">${[TRANSMISSION].concat(PRESETS).map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>`
       : `<div class="card"><b>Free channel lists</b><div class="mut" style="font-size:12px;margin:4px 0">Transmission TV (our curated lineup) plus six public playlists (IPTV-Org, Free-TV, Pluto TV US, Samsung TV Plus US). Third-party and unofficial: AudioVerse doesn't host or vouch for them, channels come and go, and loading them shows your IP address to the list and stream hosts.</div><button data-act="tvfree" data-k="1">Turn on free lists</button></div>`}
-      ${cur ? `<div class="row mut" style="font-size:12px"><span class="grow">${cur.transmission ? "AudioVerse's own lineup, built in this browser from public lists: Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa." : cur.preset ? "Public, unofficial, community-run list: some channels will be offline." : "This session only. Close the tab and it's gone."}</span>
+      ${cur ? `<div class="row mut" style="font-size:12px"><span class="grow">${cur.transmission ? "AudioVerse's own lineup, built in this browser from public lists: Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa." : cur.preset ? "Public, unofficial, community-run list: some channels will be offline." : (!TVR.on ? "This session only. Close the tab and it's gone." : tvHasLogin(cur) ? (TVR.key ? "Saved on this device, encrypted with your passcode." : "Has a login: not saved until you choose a passcode.") : "Saved on this device.")}</span>
         <button class="link" data-act="tvreload">Reload</button>${cur.preset ? "" : '<button class="link" data-act="tvremove">Remove</button>'}</div>` : ""}
       ${T.hidden || T.showAdult ? `<div class="row mut" style="font-size:12px"><span class="grow">${T.showAdult ? "Adult channels shown" : T.hidden + " adult channels hidden"}</span><button class="link" data-act="tvadult">${T.showAdult ? "Hide" : "Show"}</button></div>` : ""}
       ${player}${recent}
@@ -860,7 +938,22 @@ document.addEventListener("click", e => {
       if (!v || !T_PRIV(v)) { S.tv.err = "Use your Mac's home (192.168…) or Tailscale (100.…) address. Tablo2Plex has no password, so it must not be used over the internet."; render(); break; }
       store.set("av.tablo.host", v); tvSelect(TABLO_ID); break; }
     case "tvfree": S.tv.freeOn = k === "1"; store.set("av.tv.free", S.tv.freeOn); if (S.tv.freeOn && !S.tv.sel) { tvSelect("tx"); break; } if (!S.tv.freeOn && /^(p|tx)/.test(String(S.tv.sel))) { tvStop(); Object.assign(S.tv, { sel: null, channels: [], err: "", playing: null }); } render(); break;
-    case "tvremove": S.tv.sources = S.tv.sources.filter(s => s.id !== S.tv.sel); Object.assign(S.tv, { sel: null, channels: [], err: "" }); render(); break;
+    case "tvremove": S.tv.sources = S.tv.sources.filter(s => s.id !== S.tv.sel); Object.assign(S.tv, { sel: null, channels: [], err: "" }); tvPersist(); render(); break;
+    case "tvremember":
+      if (k === "1") { TVR.on = true; store.set("av.tv.remember", true); tvPersist(); render(); }
+      else if (k === "0") { render(); modal(`<h3>Stop remembering?</h3><div class="mut" style="font-size:12px">Deletes the playlists saved on this device (public and encrypted). The ones open now stay until you close the tab.</div><div class="row" style="margin-top:8px"><button class="pri" data-act="tvremember" data-k="off">Delete saved playlists</button><span class="grow"></span><button data-act="close">Cancel</button></div>`); }
+      else if (k === "off") { TVR.on = false; store.set("av.tv.remember", false); idb.set("tv.public", null); idb.set("tv.vault", null); Object.assign(TVR, { key: null, salt: null, locked: false, vault: null }); modal(""); render(); }
+      break;
+    case "tvpass": tvPassSubmit(k); break;
+    case "tvpasscancel": modal(""); if (k === "import") TVR.pending = null; break;
+    case "tvunlock": tvPassModal("unlock"); break;
+    case "tvforget": modal(`<h3>Forget saved logins?</h3><div class="mut" style="font-size:12px">Deletes the encrypted provider playlists on this device. Public lists stay. You can add the provider playlists again and choose a new passcode.</div><div class="row" style="margin-top:8px"><button class="pri" data-act="tvforgetyes">Forget them</button><span class="grow"></span><button data-act="close">Cancel</button></div>`); break;
+    case "tvforgetyes": idb.set("tv.vault", null); Object.assign(TVR, { key: null, salt: null, locked: false, vault: null }); modal(""); render(); break;
+    case "tvbackup": modal(`<h3>Back up your TV playlists</h3><div class="mut" style="font-size:12px">Saves a file you can import on another computer. Provider logins are included only if you choose, and only encrypted with your passcode.</div>
+      <div class="row" style="margin-top:8px"><button data-act="tvexport" data-k="0">Export public lists</button><button class="pri" data-act="tvexport" data-k="1">Export with encrypted logins</button></div>
+      <div class="row" style="margin-top:8px"><button data-act="tvimport">Import a backup…</button><span class="grow"></span><button data-act="close">Close</button></div>`); break;
+    case "tvexport": tvExport(k === "1"); break;
+    case "tvimport": $("#tvImportInput").click(); break;
     case "tvadult": S.tv.showAdult = !S.tv.showAdult; store.set("av.tv.adult", S.tv.showAdult); tvSelect(S.tv.sel); break;
     case "tvgroup": S.tv.group = k || null; render(); break;
     case "tvfav": tvToggleFav(S.tvItems[i]); break;
@@ -879,7 +972,7 @@ document.addEventListener("click", e => {
       <div class="mut" style="font-size:12px">Paste an M3U link, paste M3U text / a list of links, or open an .m3u file. Provider links often block browsers; the Android app has no such limit.</div>
       <input type="text" id="tvName" placeholder="Name (e.g. Gamma)" maxlength="30" style="margin-top:8px">
       <input type="password" id="tvUrl" placeholder="M3U link" style="margin-top:6px" autocomplete="off">
-      <div class="mut" style="font-size:12px;margin-top:6px">Kept for this tab only and never saved in the browser, so your login doesn't stay on this computer. For a saved, encrypted list use the Android app.</div>
+      <div class="mut" style="font-size:12px;margin-top:6px">${TVR.on ? "Remembered on this device. A link with a login in it is saved only encrypted, with a passcode you choose." : "Kept for this tab only (Remember on this device is off)."}</div>
       <div class="row" style="margin-top:8px"><button class="pri" data-act="tvsave">Save link</button><button data-act="tvfile">Open .m3u / .txt file</button></div>
       <textarea id="tvPaste" placeholder="…or paste M3U text or links here (one per line)" style="margin-top:10px"></textarea>
       <div class="row" style="margin-top:6px"><button data-act="tvpaste">Import pasted list</button><span class="grow"></span><button data-act="close">Close</button></div><div class="warn" id="tvAddErr"></div>`); break;
@@ -890,7 +983,7 @@ document.addEventListener("click", e => {
         const lists = [], chans = [];
         links.forEach(l => { const at = Math.max(l.toLowerCase().lastIndexOf("http://"), l.toLowerCase().lastIndexOf("https://")); const url = l.slice(at).split(" ")[0]; const label = l.slice(0, at).replace(/[\s,|;:\-]+$/, "").trim();
           (/\.m3u(\?|$)|get\.php|type=m3u|output=m3u/i.test(url) ? lists : chans).push([label, url]); });
-        lists.forEach(([label, url], j) => S.tv.sources.push({ id: "u" + Date.now() + j, name: (label || nm || "Playlist " + (j + 1)).slice(0, 30), url }));
+        lists.forEach(([label, url], j) => S.tv.sources.push({ id: "u" + Date.now() + j, name: (label || nm || "Playlist " + (j + 1)).slice(0, 30), url })); if (lists.length) tvPersist();
         if (chans.length) tvAddText(nm || "Pasted channels", "#EXTM3U\n" + chans.map(([l, u], j) => `#EXTINF:-1,${l || "Channel " + (j + 1)}\n${u}`).join("\n"));
         else if (lists.length) tvSelect(S.tv.sources[S.tv.sources.length - 1].id);
         if (!lists.length && !chans.length) { $("#tvAddErr").textContent = "No links found"; break; } }
@@ -971,6 +1064,7 @@ async function playVideo(file){return wpOpenFile(file);}
 
 // hidden pickers
 document.body.insertAdjacentHTML("beforeend", `<input type="file" id="dirInput" webkitdirectory multiple hidden>
+  <input type="file" id="tvImportInput" accept=".json,application/json" hidden>
   <input type="file" id="m3uInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/x-mpegurl,text/plain" hidden>
   <input type="file" id="vidInput" accept="video/*,.mkv,.webm,.mov,.m4v,.ts,.m2ts,.avi,.mpg,.mpeg,.flv,.wmv,.3gp,.3g2,.vob,.ogv" hidden>
   <input type="file" id="bookDirInput" webkitdirectory multiple hidden><input type="file" id="bookFileInput" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple hidden>`);
@@ -978,6 +1072,8 @@ $("#bookDirInput").onchange = e => booksPicked(e.target.files);
 $("#bookFileInput").onchange = e => { booksPicked(e.target.files); if (e.target.files.length === 1) { const f = e.target.files[0]; openBook(BK.list.find(b => b.path === f.name && b.size === f.size)); } e.target.value = ""; };
 $("#dirInput").onchange = e => filesPicked(e.target.files);
 $("#vidInput").onchange = e => {const f=e.target.files[0];if(f)playVideo(f);e.target.value="";};
+$("#tvImportInput").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) tvImportFile(f); };
+tvRestore();
 $("#m3uInput").onchange = async e => { const f = e.target.files[0]; if (!f) return; const t = await f.text(); modal("");
   if (/#EXTINF/i.test(t)) tvAddText(f.name.replace(/\.(m3u8?|txt)$/i, ""), t);
   else { tvAddText(f.name.replace(/\.(m3u8?|txt)$/i, ""), "#EXTM3U\n" + t.split(/\r?\n/).filter(l => /^https?:\/\//i.test(l.trim())).map((u, j) => `#EXTINF:-1,Channel ${j + 1}\n${u.trim()}`).join("\n")); }
