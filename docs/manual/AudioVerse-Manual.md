@@ -1,6 +1,6 @@
 ---
 title: AudioVerse Manual
-version: 0.23.2-alpha
+version: 0.23.3-alpha
 date: 2026-12-17
 ---
 
@@ -11,6 +11,11 @@ AudioVerse is one app for your music, world radio, live TV, video, a two-deck DJ
 Every tab has a quick card of its own: it appears the first time you open the tab after an update, and you can bring it back any time by tapping the tab you're already on at the bottom of the screen.
 
 ## What's new
+
+### 0.23.3
+
+- Builds are now signed with one permanent key, so future updates install over the old version and keep your settings. Installing 0.23.3 needs one last uninstall of the old version.
+- Antenna · Tablo addresses are saved the moment you tap Save.
 
 ### 0.23.2
 

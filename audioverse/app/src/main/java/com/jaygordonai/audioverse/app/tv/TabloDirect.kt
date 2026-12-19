@@ -51,7 +51,7 @@ object TabloDirect {
         return if (last != null && last in list) listOf(last) + (list - last) else list
     }
     fun host(c: Context): String? = hosts(c).firstOrNull()
-    fun setHosts(c: Context, list: List<String>) = prefs(c).edit().putString("hosts", list.joinToString("\n").ifEmpty { null }).remove("host").remove("last_ok").apply()
+    fun setHosts(c: Context, list: List<String>) = prefs(c).edit().putString("hosts", list.joinToString("\n").ifEmpty { null }).remove("host").remove("last_ok").commit() // written to disk before Tablo starts loading
     fun setHost(c: Context, h: String?) = setHosts(c, listOfNotNull(h?.trim()?.takeIf { it.isNotEmpty() }))
     private fun markWorking(c: Context, h: String) = prefs(c).edit().putString("last_ok", h).apply()
     /** The address that answered last (shown on screen). */
