@@ -139,7 +139,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="watch">Watch</button>
     <button data-tab="books">Books</button>
     <button data-tab="files">Files</button>
-    <div class="foot">Browser edition · v0.23.0 Remember on this device<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.23.1 Custom add-ons<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -478,8 +478,9 @@ function tabloNowNext(c){ const t = Date.now(), ps = S.tv.tguide?.[c.gid] || [];
 async function tabloLoad(){
   const host = store.get("av.tablo.host", "");
   if (!host) throw new Error("TABLO:Enter your Mac Mini's home or Tailscale address (port 8181) above.");
-  if (location.protocol === "https:") throw new Error("TABLO:The hosted site can't reach Tablo2Plex: browsers block plain-http addresses from https pages, and 8181 must never go on the internet. Open AudioVerse.html from the Mac (or the Android app) to use Antenna · Tablo.");
-  const base = "http://" + (host.includes(":") ? host : host + ":8181");
+  const secure = /^https:\/\/[^/]+\.ts\.net(:\d+)?$/i.test(host);
+  if (!secure && location.protocol === "https:") throw new Error("TABLO:The hosted site can't reach Tablo2Plex at a plain http:// address (browsers block it from https pages, and 8181 must never go on the internet). Use the Tailscale HTTPS address instead (https://mac-mini.<your-tailnet>.ts.net:8443 once Tailscale Serve is on), or the Android app.");
+  const base = secure ? host : "http://" + (host.includes(":") ? host : host + ":8181");
   const r = await fetch(base + "/lineup.json", { credentials: "omit" }); if (!r.ok) throw new Error("HTTP " + r.status);
   const L = await r.json(); const out = [];
   L.forEach((c, i) => { const ota = c.type === "ota", path = String(c.URL || "").replace(/^https?:\/\/[^/]+\//, ""); if (!/^channel\//.test(path)) return;
@@ -509,12 +510,19 @@ async function tvSelect(id){
     await homeProbeProxy(); await homeLoad(); render(); return;
   }
   const src = [TRANSMISSION].concat(PRESETS, S.tv.sources).find(s => s.id === id); if (!src) return;
+  if (src.url && aoLooks(src.url) && aoNormalize(src.url)) { src.addon = aoNormalize(src.url); delete src.url; tvPersist(); } // saved earlier as an M3U link
   Object.assign(S.tv, { sel: id, loading: true, err: "", channels: [], group: null, q: "", recent: S.tv.sel === id ? S.tv.recent : [] }); render();
   try {
     if (src.transmission) {
       const all = S.tv.txCache || (S.tv.txCache = await buildTransmission());
       const kept = S.tv.showAdult ? all : all.filter(c => !ADULT.test(c.group));
       Object.assign(S.tv, { channels: kept, hidden: all.length - kept.length, loading: false, err: kept.length ? "" : "Couldn't build Transmission TV right now" });
+      render(); return;
+    }
+    if (src.addon) {
+      const { out: all, failed } = await aoLoad(src);
+      const kept = S.tv.showAdult ? all : all.filter(c => !ADULT.test(c.group));
+      Object.assign(S.tv, { channels: kept, hidden: all.length - kept.length, loading: false, err: failed ? failed + " catalog page(s) didn't load; Reload to retry." : "" });
       render(); return;
     }
     let text = src.text;
@@ -528,10 +536,132 @@ async function tvSelect(id){
     Object.assign(S.tv, { channels: kept, hidden: all.length - kept.length, loading: false, err: kept.length ? "" : "No channels found" });
   } catch (e) {
     S.tv.loading = false;
-    S.tv.err = /HTTP/.test(e.message) ? `The provider answered ${e.message}.` :
+    S.tv.err = e.message.startsWith("AO:") ? e.message.slice(3) : src.addon && !/HTTP/.test(e.message) ? "Couldn't reach the add-on from the browser. It may be down, or not allow browsers (CORS): the Android app has no such limit." : /HTTP/.test(e.message) ? `The ${src.addon ? "add-on" : "provider"} answered ${e.message}.` :
       "Couldn't load this list in the browser. Provider links often block browsers (CORS) or use http on an https page. The free lists work; for a provider list, download the .m3u and use Open file, or use the Android app.";
   }
   render();
+}
+// ---------------- Custom TV add-ons (open Stremio add-on format), browser edition ----------------
+// Same rules as Android: https or stremio:// manifest links only, nothing bundled, feeds may not point into the home
+// network, torrents / YouTube / website links are reported rather than played. Add-on servers must allow browsers (CORS).
+const AO = { base: null, streams: true, inline: {}, watch: 0 };
+function aoNormalize(input){
+  let s = String(input || "").trim(); if (/^stremio:\/\//i.test(s)) s = "https://" + s.slice(10);
+  if (!/^https:\/\//i.test(s)) return null; const p = s.split(/[?#]/)[0]; if (!/\/manifest\.json$/i.test(p)) return null;
+  try { const u = new URL(p); if (u.username || u.password) return null; } catch { return null; } return p;
+}
+const aoLooks = s => /^(stremio|https?):\/\//i.test(String(s).trim()) && /\/manifest\.json$/i.test(String(s).trim().split(/[?#]/)[0]);
+const aoSeg = s => encodeURIComponent(s);
+async function aoJSON(url){
+  const r = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", headers: { Accept: "application/json" } });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  if (r.url && /^http:/i.test(r.url)) throw new Error("AO:The add-on redirected to an insecure http:// address, so it was refused.");
+  const t = await r.text(); if (t.length > 8e6) throw new Error("AO:The add-on's answer is too large.");
+  try { return JSON.parse(t); } catch { throw new Error("AO:That link didn't return add-on JSON (it may be a web page or an M3U list)."); }
+}
+function aoManifest(o, url){
+  if (!o || typeof o !== "object" || !(o.id || o.catalogs || o.resources)) throw new Error("AO:That link isn't an add-on manifest.");
+  const res = Array.isArray(o.resources) ? o.resources : [];
+  const cats = (Array.isArray(o.catalogs) ? o.catalogs : []).filter(c => c && (c.type === "tv" || c.type === "channel") && c.id).map(c => {
+    let genres = [], greq = false, skip = false, oreq = false;
+    (c.extra || []).forEach(e => { if (!e) return; if (e.name === "genre") { greq = !!e.isRequired; genres = (e.options || []).filter(Boolean); } else if (e.name === "skip") skip = true; else if (e.isRequired) oreq = true; });
+    if ((c.extraSupported || []).includes("skip")) skip = true;
+    (c.extraRequired || []).forEach(x => { if (x === "genre") greq = true; else if (x !== "skip") oreq = true; });
+    if (!genres.length && Array.isArray(c.genres)) genres = c.genres.filter(Boolean);
+    return { type: c.type, id: String(c.id), name: String(c.name || c.id), genres, greq, skip, oreq };
+  });
+  return { name: String(o.name || "Add-on").slice(0, 30), base: url.replace(/\/manifest\.json$/i, ""), streams: res.some(r => r === "stream" || (r && r.name === "stream")), cats,
+    config: !!(o.behaviorHints && o.behaviorHints.configurationRequired) };
+}
+function aoLocal(u){
+  try { const h = new URL(u).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (h === "localhost" || /\.(local|lan|home|internal|ts\.net)$/.test(h) || (!h.includes(".") && !h.includes(":"))) return true;
+    if (h.includes(":")) return h === "::1" || /^f[cde][0-9a-f]*:/.test(h) || h.startsWith("fe80:");
+    const p = h.split(".").map(Number); if (p.length !== 4 || p.some(isNaN)) return false;
+    return p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 192 && p[1] === 168) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 169 && p[1] === 254) || (p[0] === 100 && p[1] >= 64 && p[1] <= 127);
+  } catch { return true; }
+}
+function aoDiagnose(list){
+  const c = [], n = { torrent: 0, yt: 0, web: 0, other: 0, local: 0 };
+  (Array.isArray(list) ? list : []).forEach(s => { if (!s || c.length >= 8) return; const u = String(s.url || "");
+    if (s.infoHash) n.torrent++; else if (s.ytId) n.yt++; else if (!u && s.externalUrl) n.web++; else if (!/^https?:\/\//i.test(u)) n.other++; else if (aoLocal(u)) n.local++;
+    else c.push({ url: u, label: String(s.name || s.title || s.description || "").split("\n")[0].slice(0, 40) }); });
+  return { c, n };
+}
+function aoWhy(d){
+  const n = (d && d.n) || {}, p = [];
+  if (n.torrent) p.push(n.torrent + " torrent"); if (n.yt) p.push(n.yt + " YouTube"); if (n.web) p.push(n.web + " website link");
+  if (n.other) p.push(n.other + " unsupported link type"); if (n.local) p.push(n.local + " pointing at a home-network address (blocked)");
+  return p.length ? "No playable stream: only " + p.join(", ") + ". The browser plays direct video links (HLS, MPEG-TS, MP4)." : "The add-on offered no stream for this channel right now.";
+}
+async function aoLoad(src){
+  const m = aoManifest(await aoJSON(src.addon), src.addon);
+  if (m.config) throw new Error("AO:This add-on has to be set up on its own website first. Paste the configured manifest link it gives you.");
+  const cats = m.cats.filter(c => !c.oreq).slice(0, 12);
+  if (!cats.length) throw new Error("AO:" + (m.cats.length ? "This add-on's TV catalogs need search input, which isn't supported yet." : "This add-on has no TV channel catalogs (it may be for movies or series)."));
+  const out = [], inline = {}, seen = new Set(); let failed = 0, lastErr = "";
+  outer: for (const c of cats) for (const g of (c.greq ? c.genres.slice(0, 30) : [null])) {
+    let skip = 0, per = 0;
+    for (;;) {
+      const ex = [g ? "genre=" + aoSeg(g) : "", skip ? "skip=" + skip : ""].filter(Boolean).join("&");
+      let metas; try { metas = (await aoJSON(m.base + "/catalog/" + aoSeg(c.type) + "/" + aoSeg(c.id) + (ex ? "/" + ex : "") + ".json")).metas || []; } catch (e) { failed++; lastErr = e.message; break; }
+      let added = 0;
+      for (const mt of metas) {
+        if (!mt || !mt.id) continue; const key = (mt.type || c.type) + "/" + mt.id; if (seen.has(key)) continue; seen.add(key);
+        if (out.length >= 10000) break outer;
+        const i = out.length, genre = g || (Array.isArray(mt.genres) && mt.genres[0]) || mt.genre || c.name;
+        out.push({ i, name: String(mt.name || mt.id).slice(0, 80), url: "addon:" + key, group: String(genre).slice(0, 40) });
+        const st = mt.streams || (Array.isArray(mt.videos) && mt.videos[0] && mt.videos[0].streams); if (Array.isArray(st)) inline[i] = aoDiagnose(st);
+        added++; per++;
+      }
+      if (!c.skip || !metas.length || !added || per >= 3000) break; skip += metas.length;
+    }
+  }
+  if (!out.length) throw new Error("AO:" + (failed ? "The add-on didn't return its channel list (" + (lastErr.startsWith("AO:") ? lastErr.slice(3) : lastErr || "blocked") + "). It may be down, or not allow browsers (CORS): the Android app has no such limit." : "The add-on's TV catalogs are empty."));
+  Object.assign(AO, { base: m.base, streams: m.streams, inline }); return { out, failed };
+}
+async function tvAddAddon(name, input){
+  const url = aoNormalize(input);
+  if (!url) return /^http:/i.test(String(input).trim()) ? "Add-on links must be https:// (or stremio://): an add-on decides what your browser opens." : "Paste the add-on's link ending in /manifest.json.";
+  if (S.tv.sources.some(s => s.addon === url)) return "That add-on is already added.";
+  let m; try { m = aoManifest(await aoJSON(url), url); }
+  catch (e) { return e.message.startsWith("AO:") ? e.message.slice(3) : /HTTP/.test(e.message) ? "The add-on answered " + e.message + "." : "Couldn't reach the add-on from the browser. It may be down, or not allow browsers (CORS)."; }
+  if (m.config) return "This add-on has to be set up on its own website first. Paste the configured manifest link it gives you.";
+  if (!m.cats.length) return `"${m.name}" has no TV channel catalogs (it may be for movies or series).`;
+  const src = { id: "a" + Date.now(), name: (name || m.name).slice(0, 30), addon: url };
+  S.tv.sources.push(src); tvSelect(src.id); tvPersist(); return "";
+}
+function aoExportM3U(){
+  const rows = S.tv.channels.filter(c => AO.inline[c.i] && AO.inline[c.i].c.length);
+  if (!rows.length) { S.tv.err = "This add-on lists its feeds per channel at play time, so there's nothing to export as M3U."; render(); return; }
+  const t = "#EXTM3U\n" + rows.map(c => `#EXTINF:-1 group-title="${c.group.replace(/"/g, "'")}",${c.name}\n${AO.inline[c.i].c[0].url}`).join("\n") + "\n";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: "audio/x-mpegurl" })); a.download = "addon-channels.m3u"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function tvPlayAddon(ch, v, fail){
+  let d = AO.inline[ch.i];
+  if ((!d || !d.c.length) && AO.streams && AO.base) {
+    const rest = ch.url.slice(6), slash = rest.indexOf("/");
+    S.tv.feed = "Finding streams…"; const fe = $("#tvFeed"); if (fe) fe.textContent = S.tv.feed;
+    try { const got = aoDiagnose((await aoJSON(AO.base + "/stream/" + aoSeg(rest.slice(0, slash)) + "/" + aoSeg(rest.slice(slash + 1)) + ".json")).streams);
+      if (d) { Object.keys(got.n).forEach(k => got.n[k] += d.n[k] || 0); } d = got; }
+    catch (e) { if (S.tv.playing === ch) { S.tv.feed = ""; fail(e.message.startsWith("AO:") ? e.message.slice(3) : /HTTP/.test(e.message) ? "The add-on answered " + e.message + "." : "The add-on didn't answer (it may be down or not allow browsers)."); } return; }
+  }
+  if (S.tv.playing !== ch) return;
+  if (!d || !d.c.length) { S.tv.feed = ""; return fail(aoWhy(d)); }
+  let k = 0;
+  const show = () => { const c = d.c[k]; S.tv.feed = d.c.length > 1 ? `Feed ${k + 1} of ${d.c.length}` + (c.label ? " · " + c.label : "") : ""; const fe = $("#tvFeed"); if (fe) fe.textContent = S.tv.feed; };
+  const next = why => {
+    if (S.tv.playing !== ch) return; clearTimeout(AO.watch);
+    if (++k < d.c.length) { S.tv.perr = `Feed ${k}: ${why}. Trying feed ${k + 1} of ${d.c.length}…`; const e = $("#tvErr"); if (e) e.textContent = S.tv.perr; tryOne(); }
+    else { tvStop(true); fail((d.c.length > 1 ? `All ${d.c.length} feeds failed` : "Can't play this channel") + ` (last: ${why}). It may be offline, region-locked, or not allow browsers.`); }
+  };
+  const tryOne = () => {
+    show(); tvStop(true);
+    tvPlayUrl(d.c[k].url, v, msg => next(msg.replace(/^Can't play this channel ?/, "").replace(/\. It may be.*$/, "") || "error"));
+    clearTimeout(AO.watch); AO.watch = setTimeout(() => { if (S.tv.playing === ch && v.readyState < 3) next("no picture after 20 seconds"); }, 20000);
+    v.addEventListener("playing", () => { clearTimeout(AO.watch); if (S.tv.playing === ch && S.tv.perr.startsWith("Feed")) { S.tv.perr = ""; const e = $("#tvErr"); if (e) e.textContent = ch.group; } }, { once: true });
+  };
+  tryOne();
 }
 let hls = null, mts = null;
 function tvStop(keepLive){ if (!keepLive && typeof homeClose === "function") homeClose(); try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
@@ -541,9 +671,13 @@ function tvPlay(ch){
   if (ch.home) { pauseOthers("tv"); S.tv.perr = ""; homePlay(ch); return; }
   if (ch.tablo && ch.ota) { tvStop(); S.tv.perr = "Antenna channels are MPEG-2 video with Dolby sound, which browsers can't decode. Watch this one in Home TV or the Android app."; render(); return; }
   const v = $("#tvVideo"); tvStop(); pauseOthers("tv");
-  const url = ch.url, isTs = /\.ts(\?|$)/i.test(url), isHls = /\.m3u8(\?|$)/i.test(url);
   const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
-  S.tv.perr = "";
+  S.tv.perr = ""; S.tv.feed = ""; clearTimeout(AO.watch);
+  if (String(ch.url).startsWith("addon:")) { tvPlayAddon(ch, v, fail); return; }
+  tvPlayUrl(ch.url, v, fail);
+}
+function tvPlayUrl(url, v, fail){
+  const isTs = /\.ts(\?|$)/i.test(url), isHls = /\.m3u8(\?|$)/i.test(url);
   if (!isTs && v.canPlayType("application/vnd.apple.mpegurl")) { v.src = url; v.play().catch(() => {}); return; } // Safari: native HLS
   const tryHls = () => {
     if (!window.Hls || !Hls.isSupported()) return fail("This browser can't play HLS streams.");
@@ -574,6 +708,7 @@ function tvToggleFav(c){ const k = favKey(c); if (!S.tv.favs.delete(k)) { if (S.
 const tvVisible = () => { const q = S.tv.q.trim().toLowerCase(); return S.tv.channels.filter(c => (!S.tv.group || (S.tv.group === FAVG ? isFav(c) : c.group === S.tv.group)) && (!q || c.name.toLowerCase().includes(q))); };
 function tvAddLink(name, url){
   if (!isWeb(url)) return "Paste the full link, starting with http:// or https://";
+  const dup = S.tv.sources.find(s => s.url === url); if (dup) { tvSelect(dup.id); return ""; }
   const src = { id: "u" + Date.now(), name: (name || "My IPTV").slice(0, 30), url };
   S.tv.sources.push(src); tvSelect(src.id); tvPersist(); return "";
 }
@@ -588,6 +723,7 @@ function tvAddText(name, text){
 // The key lives in memory for this visit only; the passcode is never stored. Everything stays in this browser (IndexedDB).
 const TVR = { on: store.get("av.tv.remember", true), key: null, salt: null, locked: false, vault: null, pending: null };
 function tvHasLogin(s){
+  if (s.addon) return true; // configured add-on links can carry an account key
   const chk = u => { try { const x = new URL(u); return !!(x.username || x.password || /\/(get|player_api|xmltv)\.php$/i.test(x.pathname) || /\/(live|movie|series|timeshift)\/[^/]+\/[^/]+\/[^/]+/i.test(x.pathname) || /[?&](username|password|user|pass|pwd|token|key|auth|sig|signature)=/i.test(x.search)); } catch { return false; } };
   return s.url ? chk(s.url) : String(s.text || "").split(/\r?\n/).some(l => { l = l.trim(); return /^https?:\/\//i.test(l) && chk(l); });
 }
@@ -599,7 +735,9 @@ async function tvKey(pass, salt){
 }
 async function tvSeal(key, salt, obj){ const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj))); return { v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct) }; }
 async function tvOpenVault(key, v){ return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(v.iv) }, key, unb64(v.ct)))); }
-function tvMerge(list){ (Array.isArray(list) ? list : []).forEach(p => { if (p && p.id && (p.url ? isWeb(p.url) : typeof p.text === "string") && !S.tv.sources.some(x => x.id === p.id)) S.tv.sources.push({ id: String(p.id), name: String(p.name || "Playlist").slice(0, 30), ...(p.url ? { url: p.url } : { text: p.text }) }); }); }
+function tvMerge(list){ (Array.isArray(list) ? list : []).forEach(p => { if (!p || !p.id || S.tv.sources.some(x => x.id === p.id)) return;
+  const body = p.addon ? (aoNormalize(p.addon) ? { addon: aoNormalize(p.addon) } : null) : p.url ? (isWeb(p.url) ? { url: p.url } : null) : typeof p.text === "string" ? { text: p.text } : null;
+  if (body) S.tv.sources.push({ id: String(p.id), name: String(p.name || "Playlist").slice(0, 30), ...body }); }); }
 async function tvPersist(){
   if (!TVR.on) return;
   const pub = S.tv.sources.filter(x => !tvHasLogin(x)), sec = S.tv.sources.filter(tvHasLogin);
@@ -870,7 +1008,7 @@ const VIEWS = {
     const compact = T.playing && !T.lists;
     const recent = T.recent.length > 1 ? `<div class="mut" style="font-size:12px">Recent</div><div class="chips">${T.recent.map((c, k) => `<span class="chip ${T.playing?.i === c.i ? "on" : ""}" data-act="tvrecent" data-n="${k}">${esc(c.name)}</span>`).join("")}</div>` : "";
     const player = `<div style="${T.playing ? "" : "display:none"}"><div id="tvSlot"></div>
-        <div class="row"><b class="grow">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span>
+        <div class="row"><b class="grow">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span><span class="mut" id="tvFeed">${esc(T.feed || "")}</span>
         <button data-act="tvprev" title="Previous channel (↓)">◀ CH</button><button data-act="tvnext" title="Next channel (↑)">CH ▶</button><button data-act="tvfull" title="Full screen (F)">⛶</button><button class="icon" data-act="tvstop" title="Stop">✕</button></div>
         <div class="mut" style="font-size:11px">↑ / ↓ change channel · F full screen</div></div>`;
     if (compact) return `<div class="row"><div class="grow mut" style="font-size:13px">${esc(cur?.name || "TV")} · ${T.channels.length} channels</div><button class="link" data-act="tvlists" data-k="1">Lists ▾</button></div>
@@ -885,8 +1023,8 @@ const VIEWS = {
       ${T.freeOn ? `<div class="row mut" style="font-size:12px"><span class="grow">Free channels (no login, third-party)</span><button class="link" data-act="tvfree" data-k="0">Turn off</button></div>
       <div class="chips">${[TRANSMISSION].concat(PRESETS).map(s => `<span class="chip ${T.sel === s.id ? "on" : ""}" data-act="tvsel" data-k="${s.id}">${esc(s.name)}</span>`).join("")}</div>`
       : `<div class="card"><b>Free channel lists</b><div class="mut" style="font-size:12px;margin:4px 0">Transmission TV (our curated lineup) plus six public playlists (IPTV-Org, Free-TV, Pluto TV US, Samsung TV Plus US). Third-party and unofficial: AudioVerse doesn't host or vouch for them, channels come and go, and loading them shows your IP address to the list and stream hosts.</div><button data-act="tvfree" data-k="1">Turn on free lists</button></div>`}
-      ${cur ? `<div class="row mut" style="font-size:12px"><span class="grow">${cur.transmission ? "AudioVerse's own lineup, built in this browser from public lists: Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa." : cur.preset ? "Public, unofficial, community-run list: some channels will be offline." : (!TVR.on ? "This session only. Close the tab and it's gone." : tvHasLogin(cur) ? (TVR.key ? "Saved on this device, encrypted with your passcode." : "Has a login: not saved until you choose a passcode.") : "Saved on this device.")}</span>
-        <button class="link" data-act="tvreload">Reload</button>${cur.preset ? "" : '<button class="link" data-act="tvremove">Remove</button>'}</div>` : ""}
+      ${cur ? `<div class="row mut" style="font-size:12px"><span class="grow">${cur.transmission ? "AudioVerse's own lineup, built in this browser from public lists: Philadelphia, News, Hip-Hop, R&B / Soul, Gospel, African American, Caribbean, Africa." : cur.preset ? "Public, unofficial, community-run list: some channels will be offline." : cur.addon ? "Custom add-on (third-party): its publisher picks the channels and sees what you open. " + (TVR.on ? (TVR.key ? "Saved, encrypted." : "Not saved until you choose a passcode.") : "This session only.") : (!TVR.on ? "This session only. Close the tab and it's gone." : tvHasLogin(cur) ? (TVR.key ? "Saved on this device, encrypted with your passcode." : "Has a login: not saved until you choose a passcode.") : "Saved on this device.")}</span>
+        <button class="link" data-act="tvreload">${cur.addon ? "Refresh" : "Reload"}</button>${cur.addon ? '<button class="link" data-act="tvaom3u">Export M3U</button>' : ""}${cur.preset ? "" : '<button class="link" data-act="tvremove">Remove</button>'}</div>` : ""}
       ${T.hidden || T.showAdult ? `<div class="row mut" style="font-size:12px"><span class="grow">${T.showAdult ? "Adult channels shown" : T.hidden + " adult channels hidden"}</span><button class="link" data-act="tvadult">${T.showAdult ? "Hide" : "Show"}</button></div>` : ""}
       ${player}${recent}
       ${T.err ? `<div class="card warn">${esc(T.err)}</div>` : ""}
@@ -934,7 +1072,9 @@ document.addEventListener("click", e => {
     case "shuffle": { const pl = (S.radioItems || []).filter(s => s.type === "audio"); if (pl.length) playQueue(pl.map(stationItem), Math.floor(Math.random() * pl.length)); break; }
     case "tvsel": tvSelect(k); break;
     case "tvreload": if (S.tv.sel === "tx") S.tv.txCache = null; tvSelect(S.tv.sel); break;
-    case "tablohost": { const v = ($("#tabloHost")?.value || "").trim().replace(/^https?:\/\//, "").split("/")[0];
+    case "tablohost": { const raw = ($("#tabloHost")?.value || "").trim(), tsHttps = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net(:\d+)?\/?$/i.test(raw);
+      const v = tsHttps ? raw.replace(/\/$/, "") : raw.replace(/^https?:\/\//, "").split("/")[0];
+      if (tsHttps) { store.set("av.tablo.host", v); tvSelect(TABLO_ID); break; }
       if (!v || !T_PRIV(v)) { S.tv.err = "Use your Mac's home (192.168…) or Tailscale (100.…) address. Tablo2Plex has no password, so it must not be used over the internet."; render(); break; }
       store.set("av.tablo.host", v); tvSelect(TABLO_ID); break; }
     case "tvfree": S.tv.freeOn = k === "1"; store.set("av.tv.free", S.tv.freeOn); if (S.tv.freeOn && !S.tv.sel) { tvSelect("tx"); break; } if (!S.tv.freeOn && /^(p|tx)/.test(String(S.tv.sel))) { tvStop(); Object.assign(S.tv, { sel: null, channels: [], err: "", playing: null }); } render(); break;
@@ -945,6 +1085,7 @@ document.addEventListener("click", e => {
       else if (k === "off") { TVR.on = false; store.set("av.tv.remember", false); idb.set("tv.public", null); idb.set("tv.vault", null); Object.assign(TVR, { key: null, salt: null, locked: false, vault: null }); modal(""); render(); }
       break;
     case "tvpass": tvPassSubmit(k); break;
+    case "tvaom3u": aoExportM3U(); break;
     case "tvpasscancel": modal(""); if (k === "import") TVR.pending = null; break;
     case "tvunlock": tvPassModal("unlock"); break;
     case "tvforget": modal(`<h3>Forget saved logins?</h3><div class="mut" style="font-size:12px">Deletes the encrypted provider playlists on this device. Public lists stay. You can add the provider playlists again and choose a new passcode.</div><div class="row" style="margin-top:8px"><button class="pri" data-act="tvforgetyes">Forget them</button><span class="grow"></span><button data-act="close">Cancel</button></div>`); break;
@@ -971,13 +1112,22 @@ document.addEventListener("click", e => {
     case "tvadd": modal(`<h3>Add a playlist</h3>
       <div class="mut" style="font-size:12px">Paste an M3U link, paste M3U text / a list of links, or open an .m3u file. Provider links often block browsers; the Android app has no such limit.</div>
       <input type="text" id="tvName" placeholder="Name (e.g. Gamma)" maxlength="30" style="margin-top:8px">
-      <input type="password" id="tvUrl" placeholder="M3U link" style="margin-top:6px" autocomplete="off">
+      <input type="password" id="tvUrl" placeholder="M3U link, or add-on link ending in /manifest.json" style="margin-top:6px" autocomplete="off">
+      <div class="mut" style="font-size:12px;margin-top:4px">Add-ons: AudioVerse includes none. The add-on's publisher picks the channels, sees which ones you open and is responsible for having the rights to them. Add only ones you trust.</div>
       <div class="mut" style="font-size:12px;margin-top:6px">${TVR.on ? "Remembered on this device. A link with a login in it is saved only encrypted, with a passcode you choose." : "Kept for this tab only (Remember on this device is off)."}</div>
       <div class="row" style="margin-top:8px"><button class="pri" data-act="tvsave">Save link</button><button data-act="tvfile">Open .m3u / .txt file</button></div>
       <textarea id="tvPaste" placeholder="…or paste M3U text or links here (one per line)" style="margin-top:10px"></textarea>
       <div class="row" style="margin-top:6px"><button data-act="tvpaste">Import pasted list</button><span class="grow"></span><button data-act="close">Close</button></div><div class="warn" id="tvAddErr"></div>`); break;
-    case "tvsave": { const err = tvAddLink($("#tvName").value.trim(), $("#tvUrl").value.trim()); if (err) $("#tvAddErr").textContent = err; else modal(""); break; }
-    case "tvpaste": { const t = $("#tvPaste").value; const nm = $("#tvName").value.trim(); if (!t.trim()) break;
+    case "tvsave": { const nm = $("#tvName").value.trim(), u = $("#tvUrl").value.trim();
+      if (aoLooks(u)) { $("#tvAddErr").textContent = "Checking the add-on…"; tvAddAddon(nm, u).then(err => { if (err) { const el = $("#tvAddErr"); if (el) el.textContent = err; } else modal(""); }); break; }
+      const err = tvAddLink(nm, u); if (err) $("#tvAddErr").textContent = err; else modal(""); break; }
+    case "tvpaste": { let t = $("#tvPaste").value; const nm = $("#tvName").value.trim(); if (!t.trim()) break;
+      { // add-on links, or an AudioVerse add-on export from the Android app
+        let ads = []; try { const o = JSON.parse(t); if (o && Array.isArray(o.addons)) ads = o.addons.map(a => [String(a.name || ""), a.manifest]); } catch {}
+        if (!ads.length) ads = t.split(/\r?\n/).filter(l => /manifest\.json/i.test(l)).map(l => { const at = l.search(/(stremio|https?):\/\//i); return at < 0 ? null : [l.slice(0, at).replace(/[\s,|;:\-]+$/, "").trim(), l.slice(at).split(/\s/)[0]]; }).filter(Boolean);
+        let added = 0; ads.forEach(([n, u], j) => { const url = aoNormalize(u); if (url && !S.tv.sources.some(s => s.addon === url)) { S.tv.sources.push({ id: "a" + Date.now() + j, name: (n || new URL(url).hostname).slice(0, 30), addon: url }); added++; } });
+        if (ads.length) { t = /^\s*\{/.test(t) ? "" : t.split(/\r?\n/).filter(l => !/manifest\.json/i.test(l)).join("\n"); if (added) { tvPersist(); tvSelect(S.tv.sources[S.tv.sources.length - 1].id); } if (!t.trim()) { modal(""); break; } }
+      }
       if (/#EXTINF/i.test(t)) tvAddText(nm, t);
       else { const links = t.split(/\r?\n/).map(l => l.trim()).filter(l => /https?:\/\//i.test(l) && !l.startsWith("#"));
         const lists = [], chans = [];
