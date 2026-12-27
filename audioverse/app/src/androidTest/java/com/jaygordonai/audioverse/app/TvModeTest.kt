@@ -34,13 +34,13 @@ import java.util.Locale
 class TvModeTest {
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val ctx = ins.targetContext
-    private val log = StringBuilder()
+    private var state: () -> String = { "" }
 
-    private fun say(s: String) { Log.i("AV_GATE", s); log.append(s).append('\n') }
+    private fun say(s: String) { Log.i("AV_GATE", s) }
     private fun <T> main(f: () -> T): T { var r: T? = null; ins.runOnMainSync { r = f() }; @Suppress("UNCHECKED_CAST") return r as T }
     private fun until(what: String, ms: Long = 20_000, f: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + ms
-        while (!f()) { if (SystemClock.uptimeMillis() > end) { shot("failed"); throw AssertionError("Timed out: $what\n$log") }; SystemClock.sleep(80) }
+        while (!f()) { if (SystemClock.uptimeMillis() > end) { val at = state(); shot("failed"); throw AssertionError("Timed out: $what [$at]") }; SystemClock.sleep(80) }
         say("TV ok: $what")
     }
     private fun key(vararg k: Int) = k.forEach { ins.sendKeyDownUpSync(it); SystemClock.sleep(60) }
@@ -51,7 +51,7 @@ class TvModeTest {
         val b = ins.uiAutomation.takeScreenshot() ?: return
         val w = 720; val o = ByteArrayOutputStream()
         Bitmap.createScaledBitmap(b.copy(Bitmap.Config.ARGB_8888, false), w, w * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 45, o)
-        Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP).chunked(3000).forEachIndexed { i, c -> Log.i("AV_GATE", "SHOT $name $i $c") }
+        Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP).chunked(3500).forEachIndexed { i, c -> Log.i("AV_SHOT", "SHOT $name $i $c") }
     }
 
     private fun serve(files: Map<String, Pair<String, ByteArray>>): ServerSocket {
@@ -89,6 +89,8 @@ class TvModeTest {
         val vm = main { ViewModelProvider(act)[IptvViewModel::class.java] }
         fun on(): String? = vm.ui.value.playing?.number
         fun heard(): Boolean = vm.ui.value.isPlaying
+        state = { vm.ui.value.let { u -> "on=${u.playing?.number} src=${u.playingSource == u.selectedId} playing=${u.isPlaying} buffering=${u.buffering} err=${u.playError} notice=${u.notice} rows=${vm.guide.value.rows.size} phone=${RemoteHub.ui.value.copy(phones = emptyList())}" } }
+        ins.setInTouchMode(false)   // as on a TV: otherwise Android spends the first arrow press leaving touch mode
         main { vm.importText(m3u, "Test channels") }
         until("list loaded") { vm.ui.value.total == 6 }
         main { vm.setGuide(vm.ui.value.selectedId!!, "$base/guide.xml"); vm.loadAllGuide(force = true) }

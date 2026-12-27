@@ -110,7 +110,7 @@ jobs:
           working-directory: audioverse
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           disable-animations: true
-          script: chmod +x gradlew && (./gradlew --no-daemon connectedDebugAndroidTest || touch gate_failed) ; adb logcat -d -v raw -s AV_GATE:I > gate_report.txt || true ; echo "::notice title=AudioVerse emulator gate report::$(tr '\n' '|' < gate_report.txt)" ; test ! -f gate_failed
+          script: chmod +x gradlew && (./gradlew --no-daemon connectedDebugAndroidTest || touch gate_failed) ; adb logcat -d -v raw -s AV_GATE:I > gate_report.txt || true ; echo "::notice title=AudioVerse emulator gate report::$(tr '\n' '|' < gate_report.txt)" ; adb logcat -d -v raw -s AV_SHOT:I | grep "^SHOT " || true ; test ! -f gate_failed
 
       - name: Upload instrumented test reports
         if: always()
