@@ -72,6 +72,7 @@ internal fun TvModeDialog(onOpen: () -> Unit, onRemote: () -> Unit, onClose: () 
         title = { Text("TV Mode & phone remote", color = AV.Text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!isTv) Button(onClick = onRemote, modifier = Modifier.tvFocus()) { Text("Control a TV from this phone") }
                 Button(onClick = onOpen, modifier = Modifier.tvFocus()) { Text("Open TV Mode now") }
                 TvMode.Setting.entries.forEach { m ->
                     Row(Modifier.fillMaxWidth().tvFocus().clip(RoundedCornerShape(12.dp)).clickable(role = Role.RadioButton) { mode = m; TvMode.set(ctx, m) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -100,7 +101,6 @@ internal fun TvModeDialog(onOpen: () -> Unit, onRemote: () -> Unit, onClose: () 
                         }
                     }
                 }
-                if (!isTv) TextButton(onClick = onRemote) { Text("Control a TV from this phone ›", color = AV.Amber, fontWeight = FontWeight.SemiBold) }
             }
         },
         confirmButton = { TextButton(onClick = onClose, modifier = Modifier.tvFocus()) { Text("Done", color = AV.Amber) } }

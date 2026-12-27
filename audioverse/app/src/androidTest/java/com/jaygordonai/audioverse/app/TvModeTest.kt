@@ -138,7 +138,7 @@ class TvModeTest {
         // Settings with arrows alone: up to the chips, left to the last one, OK.
         key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT); SystemClock.sleep(500); shot("chips"); key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(600)
         fun step(k: Int) { key(k); SystemClock.sleep(250) }
-        repeat(4) { step(KeyEvent.KEYCODE_DPAD_DOWN) }; step(KeyEvent.KEYCODE_DPAD_CENTER)
+        repeat(if (TvMode.isTvDevice(ctx)) 4 else 5) { step(KeyEvent.KEYCODE_DPAD_DOWN) }; step(KeyEvent.KEYCODE_DPAD_CENTER)
         until("arrows alone turn the phone link on") { RemoteHub.ui.value.listening }; SystemClock.sleep(500)
         step(KeyEvent.KEYCODE_DPAD_DOWN); step(KeyEvent.KEYCODE_DPAD_CENTER)
         until("and show a pairing code") { RemoteHub.ui.value.code != null }; shot("settings-on-tv")
