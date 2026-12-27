@@ -113,7 +113,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
 .rp-fields input,.modal label input,.modal label select{margin-top:4px}
 .rp-panel select,.modal select,.modal input[type=time]{color:var(--t);background:var(--s2);border:1px solid var(--l);border-radius:8px;padding:6px}
 .rp-clips{display:flex;flex-direction:column;gap:6px}.rp-clip{border-top:1px solid var(--l);padding:7px 0}
-#rpFooter[hidden]{display:none}#rpPreview audio{width:100%}
+#tvBox{position:relative;background:#000}#tvBox video{display:block;width:100%}#tvBox:fullscreen video{height:100%}#tvOver{position:absolute;inset:0;pointer-events:none;color:#fff}.tvnum{position:absolute;left:4%;top:6%;background:#0b0c10e6;border:2px solid var(--a);border-radius:14px;padding:10px 20px}.tvnum b{display:block;font-size:34px;color:var(--a)}.tvnote{position:absolute;top:6%;left:50%;transform:translateX(-50%);background:#0b0c10e6;border-radius:10px;padding:10px 18px}.tvinfo{position:absolute;left:0;right:0;bottom:0;background:#0b0c10e6;padding:12px 18px}#tvBox:not(:fullscreen) .tvinfo{bottom:auto;top:0}.tvinfo .row{display:flex;gap:14px;align-items:center}.tvinfo .grow{flex:1;min-width:0}.tvinfo .no{font-size:26px;color:var(--a)}.tvinfo .bar{height:4px;background:#ffffff40;border-radius:2px;margin:6px 0;overflow:hidden}.tvinfo .bar i{display:block;height:100%;background:var(--a)}.tvinfo .nx{opacity:.8}#tvBox:fullscreen .tvinfo{padding:22px 44px;font-size:20px}#tvBox:fullscreen .no{font-size:40px}#rpFooter[hidden]{display:none}#rpPreview audio{width:100%}
 @media(max-width:480px){.rp-grid{grid-template-columns:1fr}.rp-fields{grid-template-columns:1fr}main{padding:12px}}
 /* Watch Pro */
 .wp-drop{border-style:dashed}.wp-tools{margin-top:8px}.wp-tools label,.wp-edit label{color:var(--m);font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -140,7 +140,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="ringside">Ringside</button>
     <button data-tab="books">Books</button>
     <button data-tab="files">Files</button>
-    <div class="foot">Browser edition · v0.24.1 Ringside<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.25.0 TV<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -412,9 +412,15 @@ function pauseOthers(who){
 document.addEventListener("keydown", e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== "range";
   if (S.tab === "tv" && S.tv.playing && !typing && !$("#modal").innerHTML) {
-    if (["ArrowUp", "PageUp", "ChannelUp"].includes(e.key)) { e.preventDefault(); tvStep(1); return; }
-    if (["ArrowDown", "PageDown", "ChannelDown"].includes(e.key)) { e.preventDefault(); tvStep(-1); return; }
-    if (e.key === "f" || e.key === "F") { const v = $("#tvVideo"); if (v) (document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen?.())?.catch?.(() => {}); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const up = ["ArrowUp", "PageUp", "ChannelUp"].includes(e.key);
+    if (up || ["ArrowDown", "PageDown", "ChannelDown"].includes(e.key)) { e.preventDefault(); if (e.repeat && Date.now() - TVX.held < 110) return; TVX.held = Date.now(); tvDigits(""); tvStep(up ? 1 : -1); return; }
+    if (/^[0-9.]$/.test(e.key)) { e.preventDefault(); if (!e.repeat) tvDigits(TVX.num + e.key); return; }
+    if (TVX.num && e.key === "Enter") { e.preventDefault(); tvGoNumber(); return; }
+    if (TVX.num && (e.key === "Escape" || e.key === "Backspace")) { e.preventDefault(); tvDigits(""); return; }
+    if (/^l$/i.test(e.key) || e.key === "MediaLast") { e.preventDefault(); if (!e.repeat) tvLast(); return; }
+    if (/^i$/i.test(e.key) || e.key === "Info") { e.preventDefault(); if (!e.repeat) tvInfo(TVX.info ? 0 : 6000); return; }
+    if (e.key === "f" || e.key === "F") { tvFull(); return; }
   }
   if (e.code === "Space" && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); const v=S.tab==="watch"&&S.watch.video?$("#watchVideo"):null; if(v){v.paused?v.play().catch(()=>{}):v.pause();}else $("#bPlay").click(); }
 });
@@ -446,7 +452,7 @@ function radioView(){
 
 // ---------------- TV (M3U) ----------------
 function parseM3U(text){
-  const out = []; let name = null, group = null, grp = null, ua = null;
+  const out = []; let name = null, group = null, grp = null, no = "";
   for (let raw of text.split(/\r?\n/)) {
     const line = raw.trim().replace(/^﻿/, ""); if (!line) continue;
     if (/^#EXTINF/i.test(line)) {
@@ -454,14 +460,14 @@ function parseM3U(text){
       for (let i = 0; i < body.length; i++) { if (body[i] === '"') inQ = !inQ; else if (body[i] === "," && !inQ) { c = i; break; } }
       const head = c >= 0 ? body.slice(0, c) : body; const title = c >= 0 ? body.slice(c + 1).trim() : "";
       const attrs = {}; head.replace(/([A-Za-z0-9_-]+)="([^"]*)"/g, (_, k, v) => attrs[k.toLowerCase()] = v.trim());
-      name = title || attrs["tvg-name"] || ""; group = attrs["group-title"] || null;
+      name = title || attrs["tvg-name"] || ""; group = attrs["group-title"] || null; no = /^[0-9.-]{1,8}$/.test(attrs["tvg-chno"] || "") ? attrs["tvg-chno"] : "";
     } else if (/^#EXTGRP:/i.test(line)) grp = line.slice(8).trim() || null;
     else if (line.startsWith("#")) continue;
     else if (isWeb(line)) {
       if (out.length >= 100000) break;
-      out.push({ i: out.length, name: name || `Channel ${out.length + 1}`, url: line, group: group || grp || "Other" });
-      name = group = grp = null;
-    } else { name = group = grp = null; }
+      out.push({ i: out.length, name: name || `Channel ${out.length + 1}`, url: line, group: group || grp || "Other", no });
+      name = group = grp = null; no = "";
+    } else { name = group = grp = null; no = ""; }
   }
   return out;
 }
@@ -485,7 +491,7 @@ async function tabloLoad(){
   const r = await fetch(base + "/lineup.json", { credentials: "omit" }); if (!r.ok) throw new Error("HTTP " + r.status);
   const L = await r.json(); const out = [];
   L.forEach((c, i) => { const ota = c.type === "ota", path = String(c.URL || "").replace(/^https?:\/\/[^/]+\//, ""); if (!/^channel\//.test(path)) return;
-    out.push({ i, name: T_NUM(c.GuideNumber, ota) + "  " + c.GuideName, group: T_CAT(c.GuideName, ota), url: base + "/" + path, tablo: true, ota, gid: String(c.GuideNumber) }); });
+    out.push({ i, name: T_NUM(c.GuideNumber, ota) + "  " + c.GuideName, no: ota ? T_NUM(c.GuideNumber, ota) : "", group: T_CAT(c.GuideName, ota), url: base + "/" + path, tablo: true, ota, gid: String(c.GuideNumber) }); });
   try { const x = await (await fetch(base + "/guide.xml", { credentials: "omit" })).text(); const d = new DOMParser().parseFromString(x, "text/xml"), g = {}, now = Date.now(), end = now + 12 * 3600e3;
     const pt = v => { const m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)\s*([+-]\d{4})?/.exec(v || ""); return m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${m[7] ? m[7].slice(0, 3) + ":" + m[7].slice(3) : "Z"}`) : 0; };
     for (const p of d.getElementsByTagName("programme")) { const s0 = pt(p.getAttribute("start")), e0 = pt(p.getAttribute("stop")); if (e0 < now - 3600e3 || s0 > end) continue;
@@ -497,7 +503,7 @@ function tabloCard(){ const h = store.get("av.tablo.host", "");
   return `<div class="card"><b>Antenna · Tablo direct</b><div class="mut" style="font-size:12px;margin:4px 0">Channels and the TV guide straight from Tablo2Plex on your Mac, no Emby needed. Home Wi-Fi or Tailscale only (it has no password). Browsers can't decode antenna video (MPEG-2 / Dolby), so antenna channels play in the Android app or Home TV; Tablo's streaming channels play here.</div>
     <div class="row"><input type="text" id="tabloHost" placeholder="Mac address, e.g. 192.168.1.20:8181" value="${esc(h)}" style="flex:1"><button data-act="tablohost">Save</button></div></div>`; }
 
-async function tvSelect(id){
+async function tvSelect(id){ if (id !== S.tv.sel) { TVX.cur = TVX.prev = null; }
   if (id === TABLO_ID) {
     tvStop(); S.tv.playing = null;
     Object.assign(S.tv, { sel: id, loading: true, err: "", channels: [], group: null, q: "", recent: [] }); render();
@@ -666,14 +672,60 @@ async function tvPlayAddon(ch, v, fail){
 }
 let hls = null, mts = null;
 function tvStop(keepLive){ if (!keepLive && typeof homeClose === "function") homeClose(); try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
-function tvPlay(ch){
-  S.tv.playing = ch; S.tv.recent = [ch].concat(S.tv.recent.filter(c => c.i !== ch.i)).slice(0, 8); render();
+// Channel surfing: the name shows at once, but only the channel you stop on opens a stream or takes a tuner.
+const TVX = { tk: 0, num: "", numT: 0, info: 0, infoT: 0, held: 0, settle: 0, tuned: -1, cur: null, prev: null, tries: 0, okAt: 0 };
+const tvNo = c => c.no || String(c.i + 1);
+const tvName = c => c.no && c.name.startsWith(c.no) ? c.name.slice(c.no.length).trim() || c.name : c.name;
+/** The exact number; or "3" for 3.1; or "101" for 10.1. Nothing else ever tunes. */
+function tvFindNo(typed){
+  const n = s => { const [a, b] = String(s).trim().replace("-", ".").split("."); return (a.replace(/^0+/, "") || (a ? "0" : "")) + (b == null || b === "" ? "" : "." + b); };
+  const t = n(typed), L = S.tv.channels; if (!t) return null;
+  return L.find(c => n(tvNo(c)) === t) || (t.includes(".") ? null : L.find(c => n(tvNo(c)).startsWith(t + ".")) || (t.length > 1 && L.find(c => n(tvNo(c)) === t.slice(0, -1) + "." + t.slice(-1)))) || null;
+}
+function tvDigits(s){ clearTimeout(TVX.numT); const dot = s.indexOf(".");
+  if (s.length > 7 || dot === 0 || (dot > 0 && s.indexOf(".", dot + 1) > 0)) s = TVX.num;
+  TVX.num = s; if (s) TVX.numT = setTimeout(tvGoNumber, 2000); tvOverlay(); }
+function tvGoNumber(){ const s = TVX.num.replace(/\.$/, ""); tvDigits(""); if (!s) return; const c = tvFindNo(s); if (c) { tvPlay(c); tvInfo(6000); } else { TVX.note = "No channel " + s; tvInfo(3000); } }
+function tvInfo(ms){ clearTimeout(TVX.infoT); TVX.info = ms; if (ms) TVX.infoT = setTimeout(() => { TVX.info = 0; TVX.note = ""; tvOverlay(); }, ms); else TVX.note = ""; tvOverlay(); }
+/** The banner and the number, drawn over the picture so they show in full screen too. */
+function tvOverlay(){
+  const o = $("#tvOver"); if (!o) return; const c = S.tv.playing, T = S.tv; let h = "";
+  if (TVX.num) { const f = tvFindNo(TVX.num.replace(/\.$/, "")); h += `<div class="tvnum"><b>${esc(TVX.num)}</b><span>${f ? esc(tvName(f)) : "No channel yet"}</span></div>`; }
+  if (TVX.note) h += `<div class="tvnote">${esc(TVX.note)}</div>`;
+  else if (c && (TVX.info || (T.perr && document.fullscreenElement))) {
+    const now = Date.now(), ps = T.tguide?.[c.gid] || [], p = ps.find(x => x.s <= now && now < x.e), n = ps.find(x => x.s > now), tm = x => new Date(x).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    h += `<div class="tvinfo"><div class="row"><b class="no">${esc(tvNo(c))}</b><div class="grow"><b>${isFav(c) ? "★ " : ""}${esc(tvName(c))}</b><div>${esc(T.perr || c.group || "")}</div></div><span>${tm(now)}</span></div>
+      ${p ? `<div class="now">Now  ${esc(p.t)}</div><div class="bar"><i style="width:${Math.min(100, 100 * (now - p.s) / (p.e - p.s))}%"></i></div>` : c.tablo ? `<div class="now">No listings</div>` : ""}${n ? `<div class="nx">Next  ${tm(n.s)}  ${esc(n.t)}</div>` : ""}</div>`;
+  }
+  o.innerHTML = h;
+}
+function tvFull(){ const b = $("#tvBox"); if (b) (document.fullscreenElement ? document.exitFullscreen() : (b.requestFullscreen || $("#tvVideo").webkitEnterFullscreen)?.call(b.requestFullscreen ? b : $("#tvVideo")))?.catch?.(() => {}); }
+document.addEventListener("fullscreenchange", () => { tvOverlay(); if (!document.fullscreenElement && S.tab === "tv") render(); });
+/** Picture and sound arrived: only now does it count as watched, so Last never goes to a channel that failed. */
+function tvTuned(){ const c = S.tv.playing; if (!c) return; TVX.okAt ||= Date.now(); if (/^(Reconnecting|Tuning)/.test(S.tv.perr)) { S.tv.perr = ""; tvShowErr(); } if (TVX.tuned === TVX.tk) return; TVX.tuned = TVX.tk;
+  if (TVX.cur?.i !== c.i) { TVX.prev = TVX.cur; TVX.cur = c; }
+  S.tv.recent = [c].concat(S.tv.recent.filter(x => x.i !== c.i)).slice(0, 8); const b = $("#tvLast"); if (b && TVX.prev) { b.disabled = false; b.title = "Last channel: " + TVX.prev.name + " (L)"; } }
+function tvLast(){ const c = S.tv.playing, to = c && TVX.cur && c.i !== TVX.cur.i ? TVX.cur : TVX.prev; if (to) { tvPlay(to); tvInfo(6000); } else { TVX.note = "No earlier channel yet"; tvInfo(3000); } }
+function tvShowErr(){ const e = $("#tvErr"); if (e) e.textContent = S.tv.perr || S.tv.playing?.group || ""; const b = $("#tvRetry"); if (b) b.style.display = S.tv.perr && !/^(Reconnecting|Tuning|Feed)/.test(S.tv.perr) ? "" : "none"; tvOverlay(); }
+/** A stream that dropped after playing: twice more, then say so. */
+function tvDropped(ch, tk){
+  if (S.tv.playing !== ch || tk !== TVX.tk || !TVX.okAt) return false;
+  if (Date.now() - TVX.okAt > 30000) TVX.tries = 0; if (TVX.tries >= 2) return false;
+  TVX.tries++; TVX.okAt = 0; S.tv.perr = `Reconnecting… ${TVX.tries}/2`; tvShowErr(); setTimeout(() => { if (tk === TVX.tk) tvOpen(ch); }, 1500 * TVX.tries); return true;
+}
+function tvPlay(ch, settle = 0){
+  clearTimeout(TVX.settle); TVX.tk++; TVX.tries = 0; TVX.okAt = 0;
+  S.tv.playing = ch; S.tv.perr = ""; S.tv.feed = ""; render(); tvShowErr();
+  if (!settle) return tvOpen(ch);
+  tvStop(); $("#tvVideo")?.pause(); const tk = TVX.tk; TVX.settle = setTimeout(() => { if (tk === TVX.tk) tvOpen(ch); }, settle);
+}
+function tvOpen(ch){
   requestAnimationFrame(() => document.querySelector("#main .item.on[data-act=tvplay]")?.scrollIntoView({ block: "nearest" }));
   if (ch.home) { pauseOthers("tv"); S.tv.perr = ""; homePlay(ch); return; }
-  if (ch.tablo && ch.ota) { tvStop(); S.tv.perr = "Antenna channels are MPEG-2 video with Dolby sound, which browsers can't decode. Watch this one in Home TV or the Android app."; render(); return; }
+  if (ch.tablo && ch.ota) { tvStop(); S.tv.perr = "Antenna channels are MPEG-2 video with Dolby sound, which browsers can't decode. Watch this one in Home TV or the Android app."; render(); tvShowErr(); return; }
   const v = $("#tvVideo"); tvStop(); pauseOthers("tv");
-  const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
-  S.tv.perr = ""; S.tv.feed = ""; clearTimeout(AO.watch);
+  const tk = TVX.tk, again = TVX.tries, fail = msg => { if (tk !== TVX.tk || again !== TVX.tries) return; if (tvDropped(ch, tk)) return; S.tv.perr = msg; tvShowErr(); };
+  if (!again) S.tv.perr = ""; S.tv.feed = ""; clearTimeout(AO.watch);
   if (String(ch.url).startsWith("addon:")) { tvPlayAddon(ch, v, fail); return; }
   tvPlayUrl(ch.url, v, fail);
 }
@@ -696,7 +748,7 @@ function tvPlayUrl(url, v, fail){
 }
 function tvStep(d){
   const list = tvVisible(); const i = list.findIndex(c => c.i === S.tv.playing?.i);
-  if (list.length) tvPlay(list[(i + d + list.length) % list.length]);
+  if (list.length) { tvPlay(list[(i + d + list.length) % list.length], 350); tvInfo(6000); }
 }
 // Favorites: keyed by Home TV channel id, or group + name for playlists (never the stream link, which can carry a login).
 // Streaming services: opened in a new tab on their own sites (nothing is shared with them).
@@ -868,7 +920,7 @@ async function homeLoad(){
     const num = s => { const [a, b] = String(s || "").split("."); return [parseInt(a) || 9999, parseInt(b) || 0]; };
     const items = raw.map(c => ({ id: c.Id, num: c.ChannelNumber || c.Number || "", name: c.Name || "Channel" }))
       .sort((x, y) => { const [a1, a2] = num(x.num), [b1, b2] = num(y.num); return a1 - b1 || a2 - b2 || x.name.localeCompare(y.name); });
-    const chans = items.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: num(c.num)[0] < 1000 ? "Antenna" : "IPTV", url: "" }));
+    const chans = items.map((c, i) => ({ i, home: c.id, no: String(c.num || ""), name: (c.num ? c.num + "  " : "") + c.name, group: num(c.num)[0] < 1000 ? "Antenna" : "IPTV", url: "" }));
     if (H.remember) { store.set("av.home.ch", items); store.set("av.home.at", H.cachedAt = Date.now()); }
     if (S.tv.sel !== HOME_ID) return; // switched to another source while this was loading
     Object.assign(S.tv, { channels: chans, loading: false, err: chans.length ? "" : "Signed in, but the server has no Live TV channels yet. In Jellyfin: Dashboard → Live TV → add the Tablo (HDHomeRun) tuner or the Gamma M3U tuner, then run Refresh Guide." });
@@ -876,13 +928,14 @@ async function homeLoad(){
     if (e.status === 401) { Object.assign(H, { token: "" }); homeSave(); }
     if (S.tv.sel !== HOME_ID) return; // a late Home TV error must not replace another source's list
     const saved = H.remember ? store.get("av.home.ch", []) : [];
-    const chans = saved.map((c, i) => ({ i, home: c.id, name: (c.num ? c.num + "  " : "") + c.name, group: "Saved list", url: "" }));
+    const chans = saved.map((c, i) => ({ i, home: c.id, no: String(c.num || ""), name: (c.num ? c.num + "  " : "") + c.name, group: "Saved list", url: "" }));
     Object.assign(S.tv, { channels: e.status === 401 ? [] : chans, loading: false,
       err: homeErr(e) + (chans.length && e.status !== 401 ? ` Showing the list saved ${new Date(H.cachedAt).toLocaleString()}; channels play once the server is back.` : "") });
   }
 }
-async function homeClose(keepalive){
-  const s = H.live; H.live = null; if (!s || !H.token) return;
+async function homeClose(keepalive){ const s = H.live; H.live = null; await homeCloseOne(s, keepalive); }
+async function homeCloseOne(s, keepalive){
+  if (!s || !H.token) return;
   try { if (s.session) await homeApi(`/Videos/ActiveEncodings?DeviceId=${encodeURIComponent(H.dev)}&PlaySessionId=${encodeURIComponent(s.session)}`, { method: "DELETE", raw: true, keepalive, timeout: 5000 }); } catch {}
   try { if (s.ls) await homeApi(`/LiveStreams/Close?LiveStreamId=${encodeURIComponent(s.ls)}`, { method: "POST", raw: true, keepalive, timeout: 5000 }); } catch {}
 }
@@ -900,14 +953,14 @@ async function homeOpen(id){
   return { url: stripKey(/^https?:/i.test(path) ? path : homeBase() + (path.startsWith("/") ? "" : "/") + path), ls, session };
 }
 async function homePlay(ch, isRetry){
-  const v = $("#tvVideo"); const fail = msg => { S.tv.perr = msg; const e = $("#tvErr"); if (e) e.textContent = msg; };
+  const v = $("#tvVideo"), tk = TVX.tk; const fail = msg => { if (tk === TVX.tk) { S.tv.perr = msg; tvShowErr(); } };
   if (!isRetry) H.retries = 0;
   tvStop(true); await homeClose();
-  if (S.tv.playing !== ch) return;
+  if (tk !== TVX.tk) return;
   if (!window.Hls || !Hls.isSupported()) return fail("This browser can't play Home TV (it needs Media Source support). Use Chrome, Edge or Safari 17+.");
   fail(isRetry ? `Reconnecting… ${H.retries}/3` : "Tuning…");
   let s; try { s = await homeOpen(ch.home); } catch (e) { return fail(e.message === "no source" ? "The server couldn't tune this channel. Antenna channel: the Tablo may have no signal lock on it (try another channel, or re-scan / re-aim the antenna in the Tablo app). Otherwise: is Tablo2Plex running, and is a tuner free?" : homeErr(e)); }
-  if (S.tv.playing !== ch) { H.live = s; homeClose(); return; }
+  if (tk !== TVX.tk) { homeCloseOne(s); return; } // you moved on: free this tuner, not the current one
   H.live = s; const origin = new URL(s.url).origin;
   const policy = (n, ttfb) => ({ default: { maxTimeToFirstByteMs: ttfb, maxLoadTimeMs: 60000, timeoutRetry: { maxNumRetry: n, retryDelayMs: 1000, maxRetryDelayMs: 8000 }, errorRetry: { maxNumRetry: n, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } });
   hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 10, manifestLoadPolicy: policy(6, 30000), playlistLoadPolicy: policy(10, 15000), fragLoadPolicy: policy(10, 20000),
@@ -919,7 +972,7 @@ async function homePlay(ch, isRetry){
   hls.on(Hls.Events.ERROR, (_, d) => {
     if (!d.fatal) return;
     if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaFixes++ < 2) { hls.recoverMediaError(); return; }
-    if (H.retries < 3 && S.tv.playing === ch) { H.retries++; setTimeout(() => S.tv.playing === ch && homePlay(ch, true), 1500); return; }
+    if (H.retries < 3 && tk === TVX.tk) { H.retries++; setTimeout(() => tk === TVX.tk && homePlay(ch, true), 1500); return; }
     fail(/manifest/i.test(d.details) ? "This channel didn't start. If it's an antenna channel, the Tablo most likely has no signal lock on it: try another channel, or re-scan / re-aim the antenna in the Tablo app. IPTV channel: the provider may be busy (one stream at a time)." : "Lost the channel (" + d.details + "). Press the channel again, or check the Mac Mini.");
   });
 }
@@ -932,12 +985,14 @@ function modal(html){ if($("#fePreviewMedia")||$("#feText")||$("#modal .fe-previ
 
 // ---------------- render ----------------
 function render(){
+  // Redrawing the page would drop out of full screen; the banner covers it until you leave.
+  if (document.fullscreenElement?.id === "tvBox" && S.tab === "tv") { tvOverlay(); return; }
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
   const m = $("#main"); const keepScroll = m.scrollTop;
-  const tvVideo = $("#tvVideo"), watchVideo = $("#watchVideo"), ytFrame = $("#ytFrame");
+  const tvVideo = $("#tvBox"), watchVideo = $("#watchVideo"), ytFrame = $("#ytFrame");
   m.innerHTML = VIEWS[S.tab]();
   // Keep live <video> elements playing across re-renders.
-  const slotTv = $("#tvSlot"); if (slotTv && tvVideo) slotTv.replaceWith(tvVideo); else if (slotTv) slotTv.outerHTML = '<video id="tvVideo" controls playsinline></video>';
+  const slotTv = $("#tvSlot"); if (slotTv && tvVideo) slotTv.replaceWith(tvVideo); else if (slotTv) { slotTv.outerHTML = '<div id="tvBox"><video id="tvVideo" controls controlslist="nofullscreen" playsinline></video><div id="tvOver" aria-live="polite"></div></div>'; $("#tvVideo").addEventListener("playing", tvTuned); }
   const slotW = $("#watchSlot"); if (slotW && watchVideo) slotW.replaceWith(watchVideo); else if (slotW) slotW.outerHTML = '<video id="watchVideo" controls playsinline></video>';
   // Keep the Music TV embed from reloading on every redraw.
   const slotY = $("#ytSlot");
@@ -1010,8 +1065,8 @@ const VIEWS = {
     const recent = T.recent.length > 1 ? `<div class="mut" style="font-size:12px">Recent</div><div class="chips">${T.recent.map((c, k) => `<span class="chip ${T.playing?.i === c.i ? "on" : ""}" data-act="tvrecent" data-n="${k}">${esc(c.name)}</span>`).join("")}</div>` : "";
     const player = `<div style="${T.playing ? "" : "display:none"}"><div id="tvSlot"></div>
         <div class="row"><b class="grow">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span><span class="mut" id="tvFeed">${esc(T.feed || "")}</span>
-        <button data-act="tvprev" title="Previous channel (↓)">◀ CH</button><button data-act="tvnext" title="Next channel (↑)">CH ▶</button><button data-act="tvfull" title="Full screen (F)">⛶</button><button class="icon" data-act="tvstop" title="Stop">✕</button></div>
-        <div class="mut" style="font-size:11px">↑ / ↓ change channel · F full screen</div></div>`;
+        <button data-act="tvretry" id="tvRetry" style="${T.perr && !/^(Reconnecting|Tuning|Feed)/.test(T.perr) ? "" : "display:none"}">Try again</button><button data-act="tvlast" id="tvLast" ${TVX.prev ? `title="Last channel: ${esc(TVX.prev.name)} (L)"` : "disabled title=\"Last channel (L)\""}>↩ Last</button><button data-act="tvinfo" title="Info (I)">Info</button><button data-act="tvprev" title="Previous channel (↓)">◀ CH</button><button data-act="tvnext" title="Next channel (↑)">CH ▶</button><button data-act="tvfull" title="Full screen (F)">⛶</button><button class="icon" data-act="tvstop" title="Stop">✕</button></div>
+        <div class="mut" style="font-size:11px">↑ / ↓ channel · type a number (3.1) · L last · I info · F full screen</div></div>`;
     if (compact) return `<div class="row"><div class="grow mut" style="font-size:13px">${esc(cur?.name || "TV")} · ${T.channels.length} channels</div><button class="link" data-act="tvlists" data-k="1">Lists ▾</button></div>
       ${player}${recent}
       <input type="search" id="tvQ" placeholder="Search channels" value="${esc(T.q)}">
@@ -1045,7 +1100,7 @@ const VIEWS = {
 $("#nav").addEventListener("click", e => {
   const t = e.target.closest("button[data-tab]"); if (!t || t.dataset.tab === S.tab) return;
   // Leaving a video screen stops its player (it isn't kept in the background).
-  if (S.tab === "tv") { tvStop(); const v = $("#tvVideo"); v && v.pause(); S.tv.playing = null; }
+  if (S.tab === "tv") { clearTimeout(TVX.settle); TVX.tk++; tvInfo(0); tvStop(); const v = $("#tvVideo"); v && v.pause(); S.tv.playing = null; }
   if (S.tab === "watch") { wpClose(); S.watch.yt = null; S.watch.ytv = null; }
   if (S.tab === "files" && FE.preview) modal("");
   S.tab = t.dataset.tab; store.set("av.tab", S.tab); render();
@@ -1109,9 +1164,9 @@ document.addEventListener("click", e => {
     case "tvplay": tvPlay(S.tvItems[i]); break;
     case "tvrecent": tvPlay(S.tv.recent[n]); break;
     case "tvlists": S.tv.lists = k === "1"; render(); break;
-    case "tvfull": { const v = $("#tvVideo"); v?.requestFullscreen?.()?.catch?.(() => {}); break; }
+    case "tvfull": tvFull(); break; case "tvlast": tvLast(); break; case "tvinfo": tvInfo(TVX.info ? 0 : 6000); break; case "tvretry": if (S.tv.playing) tvPlay(S.tv.playing); break;
     case "tvprev": tvStep(-1); break; case "tvnext": tvStep(1); break;
-    case "tvstop": tvStop(); { const v = $("#tvVideo"); v && (v.pause(), v.removeAttribute("src"), v.load()); } S.tv.playing = null; render(); break;
+    case "tvstop": clearTimeout(TVX.settle); TVX.tk++; tvInfo(0); tvStop(); { const v = $("#tvVideo"); v && (v.pause(), v.removeAttribute("src"), v.load()); } S.tv.playing = null; render(); break;
     case "tvadd": modal(`<h3>Add a playlist</h3>
       <div class="mut" style="font-size:12px">Paste an M3U link, paste M3U text / a list of links, or open an .m3u file. Provider links often block browsers; the Android app has no such limit.</div>
       <input type="text" id="tvName" placeholder="Name (e.g. Gamma)" maxlength="30" style="margin-top:8px">

@@ -1,6 +1,6 @@
 ---
 title: AudioVerse Manual
-version: 0.24.1-alpha
+version: 0.25.0-alpha
 date: 2026-12-27
 ---
 
@@ -11,6 +11,14 @@ AudioVerse is one app for your music, world radio, live TV, video, a two-deck DJ
 Every tab has a quick card of its own: it appears the first time you open the tab after an update, and you can bring it back any time by tapping the tab you're already on at the bottom of the screen.
 
 ## What's new
+
+### 0.25.0
+
+- TV Mode: full-screen TV made for a remote, with an info banner, channel numbers and one guide for all your sources. It turns itself on on TV devices.
+- Phone remote: use AudioVerse on your phone to control AudioVerse on your TV over your home network.
+- Last channel goes only to channels that really played, across all sources, and survives a restart.
+- Changing Home TV channels quickly no longer leaves tuners busy. Only the channel you stop on takes a tuner.
+- Streams that drop reconnect by themselves twice, and there's a Try again button when a channel fails.
 
 ### 0.24.1
 
@@ -190,6 +198,41 @@ TV brings together every kind of channel source. Pick a source from the chips at
 | Add-on | A TV add-on link ending in /manifest.json | + Add › Add-on |
 | Antenna · Tablo | Your Tablo's antenna and streaming channels, via Tablo2Plex on the Mac | Address › the Mac's 192.168… or 100.… address |
 | Home TV | Live TV and recordings from your Emby or Jellyfin server | Home server screen |
+
+### TV Mode
+
+Full-screen TV for a remote control. On an Android TV, Google TV (Onn) or Fire TV device it opens by itself. Anywhere else, tap TV › TV Mode › Open TV Mode now. The same screen has the setting: Automatic, Always on, or Off.
+
+| Button | Watching | Info banner | Guide |
+|---|---|---|---|
+| ▲ ▼ | Change channel | Change channel | Move up and down |
+| ◀ | Last channel | Last channel | Earlier programme |
+| ▶ | Info banner | Favorite | Later programme |
+| OK | Info banner | Guide | Watch |
+| Back | Leave TV Mode | Close | Close |
+| CH+ CH− | Change channel | Change channel | Jump a page |
+| Numbers | Tune a channel | Tune a channel | Find a channel |
+
+- Everything works with only the arrows, OK and Back. Guide, Info, Last and Play buttons work too if your remote has them.
+- Numbers: type 3.1, or 31 if your remote has no dot. 3 alone goes to the first channel starting 3. Wait two seconds or press OK. Channels with no number use their place in the list.
+- Moving around the guide never changes the channel or takes a tuner.
+- The guide shows your favorites first, then Home TV, Antenna · Tablo and your own lists. Press ▲ at the top row to pick one source. With all sources showing, each list is cut to 300 channels.
+- Add-ons and free lists appear only while they're the open list.
+- On a touch screen: swipe up or down for the channel, tap for the banner, tap a programme twice to watch.
+
+### Phone remote
+
+Your phone can control AudioVerse on your TV while both are on the same home network.
+
+1. On the TV: TV Mode › Back › TV Mode, turn on Let a phone control this device, then choose Pair a phone.
+2. On the phone: Video › TV › TV Mode › Control a TV. Pick the TV, or enter the address it shows, and type the 8-character code.
+3. The phone shows what's on and has arrows, numbers, Guide, Info, Last, favorites and volume.
+
+- It's off until you turn it on, and the TV listens only while AudioVerse is on its screen.
+- A code works once and lasts 3 minutes. Five wrong codes end pairing. Remove a phone at any time on the TV.
+- Everything is encrypted. Only button presses and channel and programme names are sent: never a stream link or login.
+- It refuses VPN, Tailscale and internet addresses.
+- It controls AudioVerse only. It can't switch the TV on or run other apps, and volume changes the TV box, which some TVs ignore.
 
 ### Xtream login
 

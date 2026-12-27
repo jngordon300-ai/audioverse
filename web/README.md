@@ -46,6 +46,11 @@
 - Private addresses only (8181 has no password). The hosted https site can't reach it (mixed content) — use AudioVerse.html opened on the Mac.
 - Antenna channels are MPEG-2 + AC-3, which browsers can't decode: listed with the guide, played via Home TV or the Android app. Tablo streaming channels (H.264/AAC) play here.
 
+## v0.25.0 TV
+- Type a channel number, Last (L), Info banner (I), Try again, and drops reconnect twice. The banner and number show in full screen, and changing channel no longer leaves full screen.
+- Only the channel you stop on opens a stream or takes a Home TV tuner; a tuner that opens late is closed.
+- TV Mode, the all-sources guide and the phone remote are Android only.
+
 ## v0.24.1 Ringside fixes
 - Undo last import takes back only what the import brought. Notes, favorites, shortlist entries and links you added since then stay.
 - Three exports: complete database, selected people (favorites), selected footage (shortlist). All three import back, and so does the standalone page's People export.
