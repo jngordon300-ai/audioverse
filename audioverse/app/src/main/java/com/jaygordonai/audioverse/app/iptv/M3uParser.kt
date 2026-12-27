@@ -13,7 +13,9 @@ data class IptvChannel(
     val group: String,
     val tvgId: String? = null,
     val userAgent: String? = null,
-    val referrer: String? = null
+    val referrer: String? = null,
+    /** The channel's own number ("3.1", "704") when the source gives one. */
+    val number: String? = null
 ) {
     override fun toString(): String = "IptvChannel(#$index, $name, $group)" // never the URL
 }
@@ -39,11 +41,12 @@ object M3uParser {
         var pendingName: String? = null
         var pendingGroup: String? = null
         var pendingTvgId: String? = null
+        var pendingNumber: String? = null
         var extGrp: String? = null
         var ua: String? = null
         var ref: String? = null
 
-        fun reset() { pendingName = null; pendingGroup = null; pendingTvgId = null; extGrp = null; ua = null; ref = null }
+        fun reset() { pendingName = null; pendingGroup = null; pendingTvgId = null; pendingNumber = null; extGrp = null; ua = null; ref = null }
 
         for (raw in lines) {
             val line = raw.trim().removePrefix("﻿")
@@ -58,6 +61,7 @@ object M3uParser {
                     pendingName = title.ifEmpty { attrs["tvg-name"].orEmpty() }
                     pendingGroup = attrs["group-title"]?.takeIf { it.isNotEmpty() }
                     pendingTvgId = attrs["tvg-id"]?.takeIf { it.isNotEmpty() }
+                    pendingNumber = (attrs["tvg-chno"] ?: attrs["channel-number"])?.takeIf { it.length <= 8 && it.isNotEmpty() && it.all { c -> c.isDigit() || c == '.' || c == '-' } }
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) ->
                     extGrp = line.substringAfter(':').trim().takeIf { it.isNotEmpty() }
@@ -82,7 +86,8 @@ object M3uParser {
                         group = pendingGroup ?: extGrp ?: NO_GROUP,
                         tvgId = pendingTvgId,
                         userAgent = ua,
-                        referrer = ref
+                        referrer = ref,
+                        number = pendingNumber
                     )
                     reset()
                 }

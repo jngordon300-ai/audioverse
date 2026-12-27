@@ -60,6 +60,8 @@ class TabloVlc(context: Context) {
     val isActive get() = mp?.media != null
 
     fun pause() { mp?.pause() }
+    fun resume() { mp?.play() }
+    val isPlaying get() = mp?.isPlaying == true
 
     /** Stops the stream (closing it releases the Tablo tuner on the Mac). */
     fun stop() { mp?.let { it.setEventListener(null); it.stop(); it.media = null } }

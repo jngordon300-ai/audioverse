@@ -78,17 +78,19 @@ fun VideoHub(s: PlayerUi, vm: VideoEditorViewModel, iptv: IptvViewModel, onImmer
     var mode by rememberSaveable { mutableStateOf("WATCH") }
     var tvFull by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(s.videoModeRequest) {
-        s.videoModeRequest?.let { mode = it; onModeHandled() }
+        s.videoModeRequest?.let { if (it == "TVMODE") { mode = "TV"; tvFull = true } else mode = it; onModeHandled() }
     }
+    // On a TV (or with TV Mode always on), the TV tab opens in TV Mode. Leaving it stays left until you pick TV again.
+    val context = LocalContext.current
+    LaunchedEffect(mode) { if (mode == "TV" && com.jaygordonai.audioverse.app.tv.TvMode.active(context)) tvFull = true else if (mode != "TV") tvFull = false }
     // Only the TV mode drives full screen from here; Watch manages its own.
     LaunchedEffect(tvFull) {
         if (mode == "TV") {
             onImmersive(tvFull)
-            activity?.requestedOrientation =
+            if (!com.jaygordonai.audioverse.app.tv.TvMode.isTvDevice(context)) activity?.requestedOrientation =
                 if (tvFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    BackHandler(enabled = tvFull) { tvFull = false }
     Column(Modifier.fillMaxSize()) {
         if (!tvFull) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
             ChipRow(listOf("WATCH" to "Watch", "TV" to "TV", "RINGSIDE" to "Ringside", "EDIT" to "Edit"), mode) { mode = it }

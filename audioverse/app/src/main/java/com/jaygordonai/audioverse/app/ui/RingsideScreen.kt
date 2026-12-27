@@ -71,7 +71,7 @@ import com.jaygordonai.audioverse.app.theme.AV
 import com.jaygordonai.audioverse.app.video.VideoEntry
 
 /** A clear outline on the focused item, so a TV remote always shows where you are. */
-private fun Modifier.tvFocus(): Modifier = composed {
+internal fun Modifier.tvFocus(): Modifier = composed {
     var on by remember { mutableStateOf(false) }
     onFocusChanged { on = it.isFocused || it.hasFocus }.border(2.dp, if (on) AV.Amber else Color.Transparent, RoundedCornerShape(12.dp))
 }

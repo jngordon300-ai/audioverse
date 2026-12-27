@@ -105,7 +105,7 @@ fun TvGuide(s: IptvUi, vm: IptvViewModel) {
                 TextButton(onClick = { selChan?.let { vm.toggleFavorite(it.first) } }) {
                     Text(if (selChan != null && vm.favKey(selChan.first) in s.favorites) "★ Favorite" else "☆ Favorite", color = AV.Amber)
                 }
-                if (s.recent.size > 1) TextButton(onClick = { vm.play(s.recent[1]) }) { Text("↩ ${s.recent[1].name.take(14)}", color = AV.TextMuted) }
+                s.lastName?.let { n -> TextButton(onClick = vm::playLast) { Text("↩ ${n.take(14)}", color = AV.TextMuted) } }
             }
         }
         // Time ruler
@@ -129,7 +129,7 @@ fun TvGuide(s: IptvUi, vm: IptvViewModel) {
                     AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_NUMPAD_ENTER -> { selChan?.let { vm.play(it.first) }; true }
                     AKey.KEYCODE_CHANNEL_UP -> { vm.step(1); true }
                     AKey.KEYCODE_CHANNEL_DOWN -> { vm.step(-1); true }
-                    AKey.KEYCODE_LAST_CHANNEL -> { s.recent.getOrNull(1)?.let(vm::play); true }
+                    AKey.KEYCODE_LAST_CHANNEL -> { vm.playLast(); true }
                     AKey.KEYCODE_BOOKMARK, AKey.KEYCODE_PROG_YELLOW -> { selChan?.let { vm.toggleFavorite(it.first) }; true }
                     else -> false
                 }
@@ -138,7 +138,7 @@ fun TvGuide(s: IptvUi, vm: IptvViewModel) {
         ) {
             itemsIndexed(rows, key = { _, r -> r.first.index }) { i, (ch, c) ->
                 val selected = i == row
-                val playing = s.playing?.index == ch.index
+                val playing = s.isOn(ch)
                 Row(Modifier.fillMaxWidth().height(56.dp).background(if (selected) Color(0xFF262214) else Color.Transparent)) {
                     Column(Modifier.width(118.dp).fillMaxHeight().background(AV.Surface).clickable { row = i; col = -1 }.padding(horizontal = 6.dp), verticalArrangement = Arrangement.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -284,6 +284,25 @@ object HomeServer {
             .sortedWith(compareBy({ it.number.substringBefore('.').toIntOrNull() ?: 9999 }, { it.number.substringAfter('.', "0").toIntOrNull() ?: 0 }, { it.name }))
     }
 
+    /** Listings for the next few hours, by channel ID. Works without naming channels, so one call covers a long lineup. */
+    suspend fun livePrograms(c: Context, from: Long, to: Long): Map<String, List<com.jaygordonai.audioverse.app.tv.TabloDirect.Program>> = withContext(Dispatchers.IO) {
+        val b = ensureBase(c) ?: return@withContext emptyMap()
+        val uid = userId ?: return@withContext emptyMap()
+        val all = org.json.JSONArray(); var start = 0; val page = 2000
+        while (start < 20_000) {
+            val o = api.newCall(Request.Builder().url("$b/LiveTv/Programs?UserId=$uid&MinEndDate=${java.time.Instant.ofEpochMilli(from)}&MaxStartDate=${java.time.Instant.ofEpochMilli(to)}" +
+                "&SortBy=StartDate&Fields=Overview&EnableImages=false&EnableUserData=false&StartIndex=$start&Limit=$page").build()).execute().use { r ->
+                if (!r.isSuccessful) throw HttpFail(r.code)
+                JSONObject(r.body?.string() ?: "{}")
+            }
+            val items = o.optJSONArray("Items") ?: break
+            for (i in 0 until items.length()) all.put(items.getJSONObject(i))
+            start += items.length()
+            if (items.length() < page) break
+        }
+        com.jaygordonai.audioverse.app.tv.GuideData.parseServer(all)
+    }
+
     /**
      * Tunes a channel: the server opens the tuner and hands back an H.264/AAC HLS address
      * (antenna MPEG-2 isn't playable on most phones). The login never goes in the URL:

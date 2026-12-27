@@ -45,13 +45,23 @@ class MainActivity : ComponentActivity() {
         ) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (savedInstanceState == null) handleIntent(intent)
+        com.jaygordonai.audioverse.app.remote.RemoteHub.attach(this)
+        com.jaygordonai.audioverse.app.tv.TvInput.open = { playerVm.requestVideoMode("TVMODE") }
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+            // A TV starts on TV; anything opened from another app still goes where it belongs.
+            if (intent?.action != Intent.ACTION_VIEW && intent?.action != Intent.ACTION_SEND && com.jaygordonai.audioverse.app.tv.TvMode.active(this)) playerVm.requestVideoMode("TVMODE")
+        }
         setContent {
             AudioVerseTheme {
                 AudioVerseApp(playerVm, gateVm = { gateVm }, videoVm = { videoVm }, iptvVm = { iptvVm }, djVm = { djVm }, studioVm = { studioVm }, booksVm = { booksVm })
             }
         }
     }
+
+    /** TV Mode sees remote keys before anything on screen does. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        com.jaygordonai.audioverse.app.tv.TvInput.onKey(event) || super.dispatchKeyEvent(event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -114,6 +124,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        com.jaygordonai.audioverse.app.remote.RemoteHub.onStart()
         // Connecting a controller starts PlaybackService, which keeps audio playing
         // with the screen locked and shows the media notification.
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
@@ -121,6 +132,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        com.jaygordonai.audioverse.app.remote.RemoteHub.onStop()   // closes the port and any link
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         super.onStop()

@@ -102,7 +102,7 @@ fun AudioVerseApp(
 
     // Quick card for each tab: shown once (and again when its text changes); tapping the current tab reopens it.
     var tipFor by remember { mutableStateOf<Screen?>(null) }
-    LaunchedEffect(s.screen) { if (TabCards.shouldShow(context, s.screen)) tipFor = s.screen }
+    LaunchedEffect(s.screen) { if (TabCards.shouldShow(context, s.screen) && !(s.screen == Screen.VIDEO && com.jaygordonai.audioverse.app.tv.TvMode.active(context))) tipFor = s.screen }
     tipFor?.let { sc ->
         TabCards.forScreen(sc)?.let { card ->
             TabCardDialog(card,

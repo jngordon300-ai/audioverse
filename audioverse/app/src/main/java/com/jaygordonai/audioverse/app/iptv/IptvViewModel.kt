@@ -21,6 +21,7 @@ import com.jaygordonai.audioverse.network.SecretPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +35,14 @@ import org.json.JSONObject
 import java.io.IOException
 import com.jaygordonai.audioverse.app.tv.TabloDirect
 import com.jaygordonai.audioverse.app.tv.TabloVlc
+import com.jaygordonai.audioverse.app.tv.ChannelNumbers
+import com.jaygordonai.audioverse.app.tv.GuideData
+import com.jaygordonai.audioverse.app.tv.GuideRow
+import com.jaygordonai.audioverse.app.tv.GuideSection
+import com.jaygordonai.audioverse.app.tv.GuideUi
+import com.jaygordonai.audioverse.app.tv.TuneHistory
+import com.jaygordonai.audioverse.app.tv.TunedRef
+import com.jaygordonai.audioverse.app.tv.TunerGate
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -107,6 +116,10 @@ data class IptvUi(
     val query: String = "",
     val visible: List<IptvChannel> = emptyList(),
     val playing: IptvChannel? = null,
+    /** The source [playing] came from; it can differ from the list on screen. */
+    val playingSource: Long? = null,
+    /** Where the Last button goes (a channel that really played), or null. */
+    val lastName: String? = null,
     val isPlaying: Boolean = false,
     val buffering: Boolean = false,
     val playError: String? = null,
@@ -140,7 +153,10 @@ data class IptvUi(
     val account: String? = null,
     /** "Feed 2 of 3" while a channel with several feeds plays. */
     val feed: String? = null
-)
+) {
+    /** True for the row of the channel that's on. */
+    fun isOn(ch: IptvChannel) = playingSource == selectedId && playing?.index == ch.index
+}
 
 data class PendingImport(val text: String, val name: String, val playlists: Int, val channels: Int, val addons: Int = 0)
 
@@ -184,7 +200,8 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update { it.copy(buffering = state == Player.STATE_BUFFERING, playError = if (state == Player.STATE_READY) null else it.playError) }
                     if (state == Player.STATE_READY) {
                         homeRetries = 0
-                        if (cands.isNotEmpty()) { candWatch?.cancel(); _ui.value.playing?.let { ch -> _ui.update { it.copy(health = it.health + (ch.index to Health.OK)) } } }
+                        onTuned()
+                        if (cands.isNotEmpty()) { candWatch?.cancel(); _ui.value.playing?.let { ch -> mark(ch, Health.OK) } }
                     }
                 }
                 override fun onPlayerError(error: PlaybackException) = onError(error)
@@ -217,12 +234,24 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
             .addNetworkInterceptor(com.jaygordonai.audioverse.network.SecureHeaderInterceptor({ com.jaygordonai.audioverse.app.PlayerHolder.auth }))
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     }
-    private var live: com.jaygordonai.audioverse.app.server.HomeServer.LiveStream? = null
-    private var tuneJob: Job? = null
-    private fun releaseTuner() { val l = live ?: return; live = null; kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { com.jaygordonai.audioverse.app.server.HomeServer.closeLive(l) } }
+    /** Home-server tuners. Its scope is never cancelled, so a tuner that opens late is still closed. */
+    private val gate = TunerGate<com.jaygordonai.audioverse.app.server.HomeServer.LiveStream>(
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)) { com.jaygordonai.audioverse.app.server.HomeServer.closeLive(it) }
+    /** This tune's number; anything that comes back for an older one is ignored. */
+    private var ticket = 0L
+    private var tunedTicket = -1L
+    /** Waits before opening (channel surfing) or before a reconnect. */
+    private var settleJob: Job? = null
+    private var playSrc: Long? = null
+    /** The list CH± moves through when the playing channel isn't in the list on screen. */
+    private var playList: List<IptvChannel> = emptyList()
+    private var netRetries = 0
+    private var readySince = 0L
+    private var tabloGuide: TabloDirect.Guide? = null
+    private var history = TuneHistory()
 
     fun setFreeLists(on: Boolean) {
-        settings.edit().putBoolean("free_lists", on).apply()
+        settings.edit().putBoolean("free_lists", on).apply(); guideAt = 0
         _ui.update { it.copy(freeListsOn = on) }
         publishSources()
         if (on && _ui.value.selectedId == null) select(TransmissionTv.ID)
@@ -251,7 +280,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
             u.copy(favorites = favs.toSet(), groups = withFavGroup(channels, u.groups.filter { it.first != FAV_GROUP }),
                 group = if (u.group == FAV_GROUP && count == 0) null else u.group)
         }
-        refilter()
+        refilter(); if (_guide.value.sections.isNotEmpty()) refreshRows()
     }
 
     private fun withFavGroup(list: List<IptvChannel>, groups: List<Pair<String, Int>>): List<Pair<String, Int>> {
@@ -264,6 +293,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         favs = try { JSONArray(store.get(K_FAVS) ?: "[]").let { a -> MutableList(a.length()) { a.getString(it) }.toMutableSet() } } catch (_: Exception) { mutableSetOf() }
         _ui.update { it.copy(showAdult = settings.getBoolean("show_adult", false), freeListsOn = freeOn(), favorites = favs.toSet()) }
         publishSources()
+        history = readHistory(); _ui.update { it.copy(lastName = history.last(null)?.name) }
         // Default: your own first playlist, otherwise Transmission TV (once the free lists are on).
         (sources.firstOrNull()?.id ?: TransmissionTv.ID.takeIf { freeOn() })?.let { select(it) }
     }
@@ -286,6 +316,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     } catch (e: Exception) { emptyList() }
 
     private fun writeSources() {
+        guideAt = 0
         val arr = JSONArray()
         sources.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("link", it.link).put("file", it.isFile).put("inline", it.inline)
             .put("kind", it.kind).apply { it.guide?.let { g -> put("guide", g) } }) }
@@ -490,7 +521,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadXtream(src: IptvSource): M3uResult {
         val login = Xtream.fromJson(src.link) ?: throw IOException("This saved login is unreadable. Remove it and add it again.")
         val account = try { Xtream.parseAccount(getText(Xtream.apiUrl(login), 2L * 1024 * 1024, http)) } catch (e: Exception) { throw IOException(xtreamError(e)) }
-        _ui.update { it.copy(account = account.summary()) }
+        _ui.update { if (it.selectedId == src.id) it.copy(account = account.summary()) else it }
         if (account.expired) throw IOException("This subscription has expired (${account.summary()}).")
         val result = kotlinx.coroutines.coroutineScope {
             val cats = async { runCatching { Xtream.parseCategories(getText(Xtream.apiUrl(login, "get_live_categories"), 8L * 1024 * 1024, http)) }.getOrDefault(emptyMap()) }
@@ -591,8 +622,17 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(epgStatus = "Loading guide…") }
         epgJob = viewModelScope.launch {
             val now = System.currentTimeMillis()
-            val g = try {
-                withContext(Dispatchers.IO) {
+            val g = try { fetchGuide(url, wanted, now) } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (_ui.value.selectedId == id) _ui.update { it.copy(epgStatus = "Guide didn't load" + ((e as? HttpError)?.let { " (HTTP ${it.code})" } ?: "")) }
+                return@launch
+            }
+            epgCache[id] = now to g
+            if (_ui.value.selectedId == id) _ui.update { it.copy(epg = g, epgStatus = if (g.isEmpty()) "Guide: no listings matched these channels" else null) }
+        }
+    }
+
+    private suspend fun fetchGuide(url: String, wanted: Set<String>, now: Long): Map<String, List<Epg.Prog>> = withContext(Dispatchers.IO) {
                     http.newCall(Request.Builder().url(url).header("User-Agent", UA_FALLBACK).build()).execute().use { r ->
                         if (!r.isSuccessful) throw HttpError(r.code)
                         val body = r.body ?: throw IOException("empty")
@@ -602,15 +642,104 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                         p.setInput(stream.reader(Charsets.UTF_8))
                         Epg.parse(p, wanted, now - 3_600_000L, now + 12 * 3_600_000L)
                     }
-                }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                if (_ui.value.selectedId == id) _ui.update { it.copy(epgStatus = "Guide didn't load" + ((e as? HttpError)?.let { " (HTTP ${it.code})" } ?: "")) }
-                return@launch
-            }
-            epgCache[id] = now to g
-            if (_ui.value.selectedId == id) _ui.update { it.copy(epg = g, epgStatus = if (g.isEmpty()) "Guide: no listings matched these channels" else null) }
+    }
+
+    // ---------------- One guide for every source ----------------
+
+    private val _guide = MutableStateFlow(GuideUi())
+    val guide: StateFlow<GuideUi> = _guide.asStateFlow()
+    private var guideJob: Job? = null
+    private var rowsJob: Job? = null
+    private var guideAt = 0L
+
+    /**
+     * Loads channels and listings from your sources: Home TV, Tablo, your lists, and whichever free list is open.
+     * Add-ons join only when they're the open list. On mobile data only the open list's listings load.
+     */
+    fun loadAllGuide(force: Boolean = false) {
+        if (guideJob?.isActive == true) return
+        if (!force && System.currentTimeMillis() - guideAt < 15 * 60_000L && _guide.value.sections.isNotEmpty()) { refreshRows(); return }
+        val open = _ui.value.selectedId
+        val list = allSources().filter { s ->
+            when { s.id == HomeTv.ID -> homeOn(); s.id == TabloDirect.ID -> tabloHost() != null; s.id < 0 -> s.id == open; s.kind == KIND_ADDON -> s.id == open; else -> true }
         }
+        _guide.update { it.copy(loading = true, messages = emptyList()) }
+        guideJob = viewModelScope.launch {
+            val listings = kotlinx.coroutines.sync.Mutex() // big provider guides one at a time
+            kotlinx.coroutines.coroutineScope {
+                list.forEach { src ->
+                    launch {
+                        try {
+                            val ch = guideChannels(src); if (ch.isEmpty()) return@launch
+                            putSection(GuideSection(src.id, src.name, ch))
+                            if (com.jaygordonai.audioverse.app.server.HomeServer.metered && src.id != open && src.kind != KIND_M3U) return@launch
+                            val p = listings.withLock { guidePrograms(src, ch, force) }
+                            if (p != null) putSection(GuideSection(src.id, src.name, ch, p))
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            _guide.update { it.copy(messages = it.messages + "${src.name}: " + if (_guide.value.sections.any { s -> s.id == src.id }) "listings didn't load" else "not reachable") }
+                        }
+                    }
+                }
+            }
+            _guide.update { g -> g.copy(loading = false, sections = g.sections.filter { s -> list.any { it.id == s.id } }.sortedBy { s -> list.indexOfFirst { it.id == s.id } }) }
+            guideAt = System.currentTimeMillis(); refreshRows()
+        }
+    }
+
+    private suspend fun guideChannels(src: IptvSource): List<IptvChannel> {
+        if (src.id == _ui.value.selectedId && channels.isNotEmpty() && !_ui.value.loading) return channels
+        val r = withContext(Dispatchers.IO) {
+            when {
+                src.inline -> M3uParser.parse((store.get(inlineKey(src.id)) ?: "").lineSequence())
+                src.isFile -> readFile(src)
+                src.id == TransmissionTv.ID -> loadTransmission(force = false)
+                src.id == HomeTv.ID -> loadHomeTv()
+                src.id == TabloDirect.ID -> M3uResult(tabloChannels(TabloDirect.load(ctx).also { tabloGuide = it }), truncated = false, skipped = 0)
+                src.kind == KIND_XTREAM -> loadXtream(src)
+                src.kind == KIND_ADDON -> M3uResult(emptyList(), truncated = false, skipped = 0)
+                else -> fetch(src)
+            }
+        }
+        return if (_ui.value.showAdult) r.channels else r.channels.filterNot { IptvPresets.isAdultGroup(it.group) }
+    }
+
+    private suspend fun guidePrograms(src: IptvSource, ch: List<IptvChannel>, force: Boolean): Map<Int, List<TabloDirect.Program>>? {
+        val now = System.currentTimeMillis()
+        if (src.id == TabloDirect.ID) return tabloGuide?.let { g -> withContext(Dispatchers.Default) { GuideData.fromTablo(ch, g) } }
+        if (src.id == HomeTv.ID) {
+            val p = com.jaygordonai.audioverse.app.server.HomeServer.livePrograms(ctx, now - 1_800_000L, now + 5 * 3_600_000L)
+            return ch.mapNotNull { c -> p[c.url.removePrefix(HomeTv.SCHEME)]?.let { c.index to it } }.toMap()
+        }
+        val url = when (src.kind) { KIND_XTREAM -> Xtream.fromJson(src.link)?.let(Xtream::epgUrl); else -> src.guide } ?: return null
+        val wanted = ch.mapNotNull { Epg.key(it.tvgId) }.toSet(); if (wanted.isEmpty()) return null
+        val g = epgCache[src.id]?.takeIf { !force && now - it.first < 6 * 3_600_000L }?.second ?: fetchGuide(url, wanted, now).also { epgCache[src.id] = now to it }
+        return withContext(Dispatchers.Default) { GuideData.fromEpg(ch, g) }
+    }
+
+    private fun putSection(s: GuideSection) { _guide.update { g -> g.copy(sections = if (g.sections.any { it.id == s.id }) g.sections.map { if (it.id == s.id) s else it } else g.sections + s) }; refreshRows() }
+
+    private fun refreshRows() {
+        rowsJob?.cancel()
+        rowsJob = viewModelScope.launch {
+            val g = _guide.value; val f = favs.toSet()
+            val (rows, hidden) = withContext(Dispatchers.Default) { GuideData.rows(g.sections, g.source, f, ::favKey) }
+            _guide.update { it.copy(rows = rows, hidden = hidden) }
+        }
+    }
+
+    fun setGuideSource(id: Long?) { _guide.update { it.copy(source = id) }; refreshRows() }
+    fun nextGuideSource(dir: Int) {
+        val all = listOf<Long?>(null) + _guide.value.sections.map { it.id }
+        setGuideSource(all[(all.indexOf(_guide.value.source).coerceAtLeast(0) + dir + all.size) % all.size])
+    }
+    fun playGuide(r: GuideRow) = play(r.ch, r.sourceId, _guide.value.sections.firstOrNull { it.id == r.sourceId }?.channels)
+
+    /** Listings for what's playing, from wherever they've been loaded. */
+    fun programsFor(source: Long?, ch: IptvChannel): List<TabloDirect.Program> {
+        _guide.value.sections.firstOrNull { it.id == source }?.programs?.get(ch.index)?.let { return it }
+        if (source == TabloDirect.ID) return tabloGuide?.programs?.get(ch.tvgId).orEmpty()
+        return if (source == _ui.value.selectedId) GuideData.fromEpg(listOf(ch), _ui.value.epg)[ch.index].orEmpty() else emptyList()
     }
 
     private class CappedStream(inner: java.io.InputStream, private val max: Long) : java.io.FilterInputStream(inner) {
@@ -678,7 +807,8 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- Loading ----------------
 
-    fun select(id: Long) {
+    /** [thenPlay]: a channel key to tune once the list has loaded. */
+    fun select(id: Long, thenPlay: String? = null) {
         val src = allSources().firstOrNull { it.id == id } ?: return
         loadJob?.cancel()
         healthJob?.cancel(); epgJob?.cancel()
@@ -718,6 +848,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             refilter()
+            if (thenPlay != null) kept.firstOrNull { favKey(it) == thenPlay }?.let { play(it, id, kept) } ?: _ui.update { it.copy(notice = "That channel isn't in the list any more") }
             if (src.kind == KIND_XTREAM || src.guide != null) loadGuide(src.id, force = guideRefresh.also { guideRefresh = false })
         }
     }
@@ -746,11 +877,13 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadTablo(): M3uResult {
-        val g = TabloDirect.load(ctx)
+        val g = TabloDirect.load(ctx); tabloGuide = g
         if (_ui.value.decoders == null) _ui.update { it.copy(decoders = runCatching { TabloDirect.decoders() }.getOrNull()) }
         _ui.update { it.copy(tablo = g, notice = if (g.fromCache) "Offline: showing the saved channel list and guide" else it.notice) }
-        return M3uResult(g.channels.mapIndexed { i, c -> IptvChannel(i, c.label, c.url, c.category, tvgId = c.number) }, truncated = false, skipped = 0)
+        return M3uResult(tabloChannels(g), truncated = false, skipped = 0)
     }
+
+    private fun tabloChannels(g: TabloDirect.Guide) = g.channels.mapIndexed { i, c -> IptvChannel(i, c.label, c.url, c.category, tvgId = c.number, number = c.number.takeIf { _ -> c.ota }) }
 
     fun playTablo(c: TabloDirect.Channel) { channels.firstOrNull { it.tvgId == c.number && it.url == c.url }?.let(::play) }
 
@@ -759,7 +892,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         if (!homeOn()) throw IOException("Home server: AudioVerse isn't signed in yet. Go to Library → Server, enter your Mac Mini's address (http://192.168.x.x:8096), sign in as AudioVerse and switch on Trusted home Wi-Fi. Then come back and tap Reload.")
         val list = com.jaygordonai.audioverse.app.server.HomeServer.liveChannels(ctx)
             ?: throw IOException("Home server not reachable. At home: is the Mac Mini on? Away: VPN or Cloudflare on?")
-        return M3uResult(list.mapIndexed { i, ch -> IptvChannel(i, listOf(ch.number, ch.name).filter { it.isNotBlank() }.joinToString("  "), HomeTv.SCHEME + ch.id, HomeTv.GROUP) }, truncated = false, skipped = 0)
+        return M3uResult(list.mapIndexed { i, ch -> IptvChannel(i, listOf(ch.number, ch.name).filter { it.isNotBlank() }.joinToString("  "), HomeTv.SCHEME + ch.id, HomeTv.GROUP, number = ch.number.ifBlank { null }) }, truncated = false, skipped = 0)
     }
 
     /**
@@ -882,15 +1015,85 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun stopVlc() { watchdog?.cancel(); if (_ui.value.vlc || vlc.isActive) { vlc.stop(); _ui.update { it.copy(vlc = false) } } }
 
-    fun play(ch: IptvChannel) {
-        triedHls = false
+    /**
+     * Tunes [ch]. [settleMs] is for channel surfing: the name shows at once, but only the channel you
+     * stop on opens a stream or takes a tuner.
+     */
+    fun play(ch: IptvChannel, source: Long? = _ui.value.selectedId, list: List<IptvChannel>? = null, settleMs: Long = 0) {
+        // An add-on finds its streams through its own loaded catalog, so open that first.
+        if (source != null && source != _ui.value.selectedId && sources.any { it.id == source && it.kind == KIND_ADDON }) { select(source, favKey(ch)); return }
+        triedHls = false; netRetries = 0; homeRetries = 0; readySince = 0
         stopVlc()
-        candJob?.cancel(); candWatch?.cancel(); cands = emptyList(); _ui.update { it.copy(feed = null) }
-        _ui.update { u -> u.copy(playing = ch, playError = null, recent = (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8)) }
-        tuneJob?.cancel(); releaseTuner()
-        if (ch.url.startsWith(HomeTv.SCHEME)) { homeRetries = 0; tuneHome(ch); return }
+        settleJob?.cancel(); candJob?.cancel(); candWatch?.cancel(); cands = emptyList()
+        ticket = gate.next()   // the last channel's tuner goes now, and late answers for it are closed
+        playSrc = source
+        playList = list ?: _ui.value.visible.takeIf { v -> v.any { it.index == ch.index } } ?: channels
+        _ui.update { it.copy(playing = ch, playingSource = source, playError = null, feed = null, failover = null) }
+        if (settleMs <= 0) { open(ch); return }
+        player.stop(); _ui.update { it.copy(buffering = true) }
+        settleJob = viewModelScope.launch { kotlinx.coroutines.delay(settleMs); open(ch) }
+    }
+
+    private fun mark(ch: IptvChannel, h: Health) { if (playSrc == _ui.value.selectedId) _ui.update { it.copy(health = it.health + (ch.index to h)) } }
+
+    /** Picture and sound arrived: only now does the channel count as watched. */
+    private fun onTuned() {
+        if (readySince == 0L) readySince = System.currentTimeMillis()
+        val ch = _ui.value.playing ?: return
+        if (tunedTicket == ticket) return
+        tunedTicket = ticket
+        val h = history.played(ref(ch, playSrc ?: return))
+        if (h != history) { history = h; saveHistory() }
+        _ui.update { u -> u.copy(lastName = history.previous?.name, recent = if (playSrc == u.selectedId) (listOf(ch) + u.recent.filter { it.index != ch.index }).take(8) else u.recent) }
+    }
+
+    private fun ref(ch: IptvChannel, src: Long) = TunedRef(src, favKey(ch), ch.name)
+
+    // The last two channels survive a restart. Encrypted, and by name or server ID only: never a stream link.
+    private fun saveHistory() = store.put(K_LAST, JSONArray(listOfNotNull(history.current, history.previous).map { JSONObject().put("s", it.sourceId).put("k", it.key).put("n", it.name) }).toString())
+    private fun readHistory(): TuneHistory = try {
+        val a = JSONArray(store.get(K_LAST) ?: "[]")
+        fun at(i: Int) = a.optJSONObject(i)?.let { TunedRef(it.getLong("s"), it.getString("k"), it.getString("n")) }
+        TuneHistory(at(0), at(1))
+    } catch (_: Exception) { TuneHistory() }
+
+    /** Back to the channel before this one, whichever source it's in. */
+    fun playLast() {
+        val u = _ui.value
+        val r = history.last(u.playing?.let { ch -> u.playingSource?.let { ref(ch, it) } }) ?: (if (u.playing == null) history.current else null)
+        if (r == null) { _ui.update { it.copy(notice = "No earlier channel yet") }; return }
+        if (r.sourceId == u.selectedId) channels.firstOrNull { favKey(it) == r.key }?.let { play(it, r.sourceId, channels); return }
+        _guide.value.sections.firstOrNull { it.id == r.sourceId }?.let { s -> s.channels.firstOrNull { favKey(it) == r.key }?.let { play(it, s.id, s.channels); return } }
+        if (allSources().none { it.id == r.sourceId }) { _ui.update { it.copy(notice = "${r.name}'s list isn't on this device any more") }; return }
+        select(r.sourceId, r.key)
+    }
+
+    /** Same channel again, from scratch. */
+    fun retry() { _ui.value.playing?.let { play(it, playSrc, playList) } }
+
+    fun togglePlay() {
+        if (_ui.value.playing == null) return
+        if (_ui.value.playError != null && !_ui.value.isPlaying) { retry(); return }
+        if (_ui.value.vlc) { if (vlc.isPlaying) vlc.pause() else vlc.resume() } else if (player.isPlaying) player.pause() else player.play()
+    }
+
+    /** The channel a typed number means: the list you're watching first, then every other source in guide order. */
+    fun findNumber(typed: String): Triple<Long?, IptvChannel, List<IptvChannel>>? {
+        ChannelNumbers.find(playList, typed)?.let { return Triple(playSrc, it, playList) }
+        if (playList.isEmpty()) ChannelNumbers.find(channels, typed)?.let { return Triple(_ui.value.selectedId, it, channels) }
+        _guide.value.sections.forEach { s -> ChannelNumbers.find(s.channels, typed)?.let { return Triple(s.id, it, s.channels) } }
+        return null
+    }
+    fun tuneNumber(typed: String) {
+        val (src, ch, list) = findNumber(typed) ?: run { _ui.update { it.copy(notice = "No channel $typed") }; return }
+        play(ch, src, list)
+    }
+
+    private fun open(ch: IptvChannel) {
+        if (ch.url.startsWith(HomeTv.SCHEME)) { tuneHome(ch); return }
         if (isTablo(ch)) { startTablo(ch); return }
-        val src = sources.firstOrNull { it.id == _ui.value.selectedId }
+        val t = ticket
+        val src = sources.firstOrNull { it.id == playSrc }
         when (src?.kind) {
             KIND_XTREAM -> { player.stop(); playFeeds(ch, StreamDiagnosis(Xtream.candidates(ch.url))) }
             KIND_ADDON -> {
@@ -899,10 +1102,10 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                 candJob = viewModelScope.launch {
                     val d = try { withContext(Dispatchers.IO) { addonStreams(ch) } } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
-                        if (_ui.value.playing?.index == ch.index) _ui.update { it.copy(buffering = false, feed = null, playError = e.message ?: "The add-on didn't answer.") }
+                        if (t == ticket) _ui.update { it.copy(buffering = false, feed = null, playError = e.message ?: "The add-on didn't answer.") }
                         return@launch
                     }
-                    if (_ui.value.playing?.index == ch.index) playFeeds(ch, d)
+                    if (t == ticket) playFeeds(ch, d)
                 }
             }
             else -> start(ch, forceHls = ch.url.contains(".m3u8", ignoreCase = true))
@@ -918,7 +1121,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun playFeeds(ch: IptvChannel, d: StreamDiagnosis) {
         if (!d.playable) {
-            _ui.update { it.copy(buffering = false, feed = null, playError = d.message(), health = it.health + (ch.index to Health.UNSUPPORTED)) }
+            _ui.update { it.copy(buffering = false, feed = null, playError = d.message()) }; mark(ch, Health.UNSUPPORTED)
             return
         }
         cands = d.candidates; candIdx = 0
@@ -933,7 +1136,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         candWatch?.cancel()
         candWatch = viewModelScope.launch {
             kotlinx.coroutines.delay(20_000)
-            if (_ui.value.playing?.index == ch.index && player.playbackState != Player.STATE_READY) nextFeed(ch, "no picture after 20 seconds")
+            if (player.playbackState != Player.STATE_READY) nextFeed(ch, "no picture after 20 seconds")
         }
     }
 
@@ -959,7 +1162,8 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         }
         val n = cands.size
         player.stop()
-        _ui.update { it.copy(buffering = false, health = it.health + (ch.index to Health.DEAD),
+        mark(ch, Health.DEAD)
+        _ui.update { it.copy(buffering = false,
             playError = (if (n > 1) "All $n feeds failed (last: $reason)." else "Can't play this channel: $reason.") + " It may be offline, blocked in your region, or need an app this source was made for.") }
     }
 
@@ -977,28 +1181,29 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun isTablo(ch: IptvChannel) = _ui.value.selectedId == TabloDirect.ID && ch.url.contains(":${TabloDirect.PORT}/channel/")
+    private fun isTablo(ch: IptvChannel) = playSrc == TabloDirect.ID && ch.url.contains(":${TabloDirect.PORT}/channel/")
 
     /** Tablo2Plex sends a raw MPEG-TS stream (antenna: MPEG-2 + AC-3; streaming channels: H.264 + AAC). */
     private fun startTablo(ch: IptvChannel) {
         player.stop()   // the previous channel's stream (and its tuner) is released before the next is opened
-        val ota = _ui.value.tablo?.channels?.firstOrNull { it.url == ch.url }?.ota == true
+        val t = ticket
+        val ota = tabloGuide?.channels?.firstOrNull { it.url == ch.url }?.ota == true
         if (ota) {
             // Antenna: libVLC (Android's decoders often lack MPEG-2 or Dolby AC-3).
             _ui.update { it.copy(vlc = true, buffering = true, playError = null) }
             vlc.play(ch.url) { state, _ ->
                 viewModelScope.launch {
-                    if (_ui.value.playing?.index != ch.index) return@launch
+                    if (t != ticket) return@launch
                     when (state) {
                         "buffering" -> _ui.update { it.copy(buffering = true) }
-                        "playing" -> { watchdog?.cancel(); _ui.update { it.copy(buffering = false, playError = null) } }
-                        "error", "ended" -> { watchdog?.cancel(); _ui.update { it.copy(buffering = false, playError = "Lost the antenna stream (the Tablo may be busy, or the Mac unreachable).", failover = HomeTv.ID.takeIf { homeOn() }) } }
+                        "playing" -> { watchdog?.cancel(); onTuned(); _ui.update { it.copy(buffering = false, playError = null) } }
+                        "error", "ended" -> { watchdog?.cancel(); if (readySince > 0 && reconnect(ch)) return@launch; _ui.update { it.copy(buffering = false, playError = "Lost the antenna stream (the Tablo may be busy, or the Mac unreachable).", failover = HomeTv.ID.takeIf { homeOn() }) } }
                     }
                 }
             }
             watchdog = viewModelScope.launch {
                 kotlinx.coroutines.delay(15_000)
-                if (_ui.value.playing?.index == ch.index && _ui.value.buffering)
+                if (t == ticket && _ui.value.buffering)
                     _ui.update { it.copy(playError = "Still tuning after 15 seconds. All 4 tuners may be busy; try again, or watch through Home TV · Emby.", failover = HomeTv.ID.takeIf { homeOn() }) }
             }
             return
@@ -1014,15 +1219,13 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     private var homeRetries = 0
     /** Opens a Home TV channel on the server (tuner + live conversion) and plays it. */
     private fun tuneHome(ch: IptvChannel, delayMs: Long = 0) {
-            tuneJob?.cancel(); releaseTuner()
-            player.stop()
-            tuneJob = viewModelScope.launch {
+            if (delayMs > 0) ticket = gate.next()
+            val t = ticket
+            player.stop(); _ui.update { it.copy(buffering = true) }
+            settleJob?.cancel()
+            settleJob = viewModelScope.launch {
                 if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
-                val s = try { com.jaygordonai.audioverse.app.server.HomeServer.openLive(ctx, ch.url.removePrefix(HomeTv.SCHEME)) } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e; null }
-                if (s == null) { _ui.update { it.copy(playError = "The server couldn't tune this channel (all tuners busy, or Live TV unavailable)") }; return@launch }
-                if (_ui.value.playing?.index != ch.index) { kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { com.jaygordonai.audioverse.app.server.HomeServer.closeLive(s) }; return@launch }
-                live = s
+                gate.open(t, { com.jaygordonai.audioverse.app.server.HomeServer.openLive(ctx, ch.url.removePrefix(HomeTv.SCHEME)) }, ready = { s ->
                 val item = MediaItem.Builder().setUri(s.url).setMimeType(MimeTypes.APPLICATION_M3U8)
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setArtist(ch.group).build()).build()
                 // Live conversion on the Mac can lag a moment: retry segment loads instead of failing on the first hiccup.
@@ -1030,7 +1233,27 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
                     .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(10))
                     .createMediaSource(item))
                 player.prepare(); player.play()
+                }, failed = { _ui.update { it.copy(buffering = false, playError = "The server couldn't tune this channel (all tuners busy, or Live TV unavailable)") } })
             }
+    }
+
+    /** A stream that dropped: the same channel again, twice at most, unless it then ran for 30 seconds. */
+    private fun reconnect(ch: IptvChannel): Boolean {
+        if (readySince > 0 && System.currentTimeMillis() - readySince > 30_000) netRetries = 0
+        if (netRetries >= 2) return false
+        netRetries++; readySince = 0
+        _ui.update { it.copy(buffering = true, playError = "Reconnecting… ($netRetries/2)") }
+        val t = ticket; val feed = cands.getOrNull(candIdx)
+        settleJob?.cancel()
+        settleJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(1_500L * netRetries)
+            if (t == ticket) { if (feed != null) startFeed(ch, feed) else open(ch) }
+        }
+        return true
+    }
+    private fun dropped(e: PlaybackException): Boolean {
+        val http = (e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return e.errorCode in 2000..2999 && http !in listOf(401, 403, 404, 410)
     }
 
     private fun start(ch: IptvChannel, forceHls: Boolean) {
@@ -1050,6 +1273,10 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onError(error: PlaybackException) {
         val ch = _ui.value.playing
+        if (ch != null && !ch.url.startsWith(HomeTv.SCHEME)) {
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { player.seekToDefaultPosition(); player.prepare(); return }
+            if (dropped(error) && (readySince > 0 || cands.isEmpty()) && reconnect(ch)) return
+        }
         if (ch != null && cands.isNotEmpty()) {
             val c = cands[candIdx]
             val parse = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
@@ -1086,20 +1313,26 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun step(dir: Int) {
-        val list = _ui.value.visible
-        val cur = _ui.value.playing ?: return
+        val u = _ui.value
+        val cur = u.playing ?: return
+        val list = u.visible.takeIf { v -> u.playingSource == u.selectedId && v.any { it.index == cur.index } } ?: playList
         if (list.isEmpty()) return
         val i = list.indexOfFirst { it.index == cur.index }
-        play(list[((if (i < 0) 0 else i + dir) % list.size + list.size) % list.size])
+        play(list[((if (i < 0) 0 else i + dir) % list.size + list.size) % list.size], playSrc, list, settleMs = 350)
     }
 
-    fun stop() { stopVlc(); candJob?.cancel(); candWatch?.cancel(); cands = emptyList(); _ui.update { it.copy(feed = null) }; tuneJob?.cancel(); player.stop(); player.clearMediaItems(); releaseTuner(); _ui.update { it.copy(playing = null, playError = null) } }
+    fun stop() {
+        stopVlc(); settleJob?.cancel(); candJob?.cancel(); candWatch?.cancel(); cands = emptyList()
+        ticket = gate.next(); playSrc = null; playList = emptyList()
+        player.stop(); player.clearMediaItems()
+        _ui.update { it.copy(playing = null, playingSource = null, playError = null, feed = null, buffering = false) }
+    }
     fun onBackgrounded() { player.pause(); if (_ui.value.vlc) vlc.pause() }
 
     override fun onCleared() {
         healthJob?.cancel(); epgJob?.cancel(); candJob?.cancel(); candWatch?.cancel()
         vlc.release()
-        releaseTuner()
+        gate.next()
         player.release()
         http.dispatcher.executorService.shutdown()
         http.connectionPool.evictAll()
@@ -1108,6 +1341,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val K_SOURCES = "sources"
         const val K_FAVS = "favorites_v1"
+        const val K_LAST = "last_channels_v1"
         const val FAV_GROUP = "★ Favorites"
         const val UA = "AudioVerse/0.5 (Android)"
         const val UA_FALLBACK = "VLC/3.0.20 LibVLC/3.0.20"

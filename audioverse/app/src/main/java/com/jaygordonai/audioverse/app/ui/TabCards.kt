@@ -82,7 +82,9 @@ object TabCards {
                 "+ Add" to "M3U link / file, Xtream login (Test connection, then Save) or Add-on (…/manifest.json).",
                 "Check channels" to "Dots show working, offline or no playable stream.",
                 "Fallback" to "Channels with several feeds try the next one by themselves.",
-                "Guide" to "Xtream guides load on their own; Guide link adds one to any list. Tablo has a 4-hour grid."
+                "Guide" to "Xtream guides load on their own; Guide link adds one to any list. Tablo has a 4-hour grid.",
+                "TV Mode" to "Full screen with a remote: ▲▼ channel, OK info then guide, ◀ last, type a number. One guide for all your sources.",
+                "Phone remote" to "TV Mode › Control a TV turns this phone into the remote for AudioVerse on your TV."
             ), "TV"
         ),
         Screen.BOOKS to TabCard(
