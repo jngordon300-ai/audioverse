@@ -23,9 +23,10 @@ html = html.replace("/*__HLS__*/", () => lib(hlsPath, "hls.js 1.5.20 light, © D
              .split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#")))))
            .replace("/*__DJPRO__*/", () => safe(readFileSync(join(here, "dj-pro.js"), "utf8")))
            .replace("/*__BOOKS__*/", () => safe(readFileSync(join(here, "books.js"), "utf8")))
+           .replace("/*__RINGSIDE__*/", () => safe(readFileSync(join(here, "ringside.js"), "utf8")))
            .replace("/*__PDFJS__*/", () => raw("pdf.min.mjs"))
            .replace("/*__PDFJSWORKER__*/", () => raw("pdf.worker.min.mjs"));
-if (/\/\*__(DJPRO|TVFAVS|BOOKS|PDFJS|PDFJSWORKER)__\*\//.test(html)) throw new Error("a module was not inlined");
+if (/\/\*__(DJPRO|TVFAVS|BOOKS|RINGSIDE|PDFJS|PDFJSWORKER)__\*\//.test(html)) throw new Error("a module was not inlined");
 writeFileSync(join(here, "AudioVerse.html"), html);
 // Static site for Cloudflare Workers (wrangler.jsonc at the repo root serves web/public only).
 mkdirSync(join(here, "public"), { recursive: true });
