@@ -1,7 +1,7 @@
 ---
 title: AudioVerse Manual
-version: 0.23.3-alpha
-date: 2026-12-17
+version: 0.24.0-alpha
+date: 2026-12-26
 ---
 
 # Welcome to AudioVerse
@@ -11,6 +11,10 @@ AudioVerse is one app for your music, world radio, live TV, video, a two-deck DJ
 Every tab has a quick card of its own: it appears the first time you open the tab after an update, and you can bring it back any time by tapping the tab you're already on at the bottom of the screen.
 
 ## What's new
+
+### 0.24.0
+
+- Ringside, under Video: your private wrestling archive. Import your catalog once, then search people and matches offline, shortlist, take notes and link your own files.
 
 ### 0.23.3
 
@@ -152,6 +156,20 @@ Podcast-style recording: your mic over a music bed, with 10–20 second sound pa
 1. Tap Cut › while watching, or open a video in Edit.
 2. Play to where a clip starts and tap Mark start; play to its end and tap End.
 3. Rename segments (for example "Match 1") and tap Export. The original is never changed.
+
+### Ringside
+
+A research archive of wrestlers and match leads. It opens empty: the catalog is your own file and never ships with AudioVerse.
+
+1. Tap Video › Ringside › Import ringside.json and pick your file. You see what will change before anything is saved.
+2. People: search by name, alias or ID. Accents and capitals don't matter. Open a person for their source and for YouTube, Dailymotion and Rumble searches.
+3. Footage: match leads with show, date as listed, coverage and an estimated size. Tap + to shortlist.
+4. In a match, tap + My file to link a video from your folders or home server, and Confirm who's in it to connect people.
+
+- Links open outside AudioVerse. Ringside never downloads anything.
+- Importing again updates the catalog and keeps your favorites, shortlist, notes and links. Undo last import goes back.
+- Import also accepts the Footage export from the old Ringside web page: ticked matches join your shortlist, and nothing is cleared.
+- Export saves the catalog with your notes. Treat that file as private.
 
 ## TV
 

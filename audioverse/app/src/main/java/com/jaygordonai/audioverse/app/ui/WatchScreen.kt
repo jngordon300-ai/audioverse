@@ -71,7 +71,7 @@ import com.jaygordonai.audioverse.app.theme.AV
 import com.jaygordonai.audioverse.app.video.VideoEditorViewModel
 import com.jaygordonai.audioverse.app.video.VideoEntry
 
-/** Video tab: Watch (Music TV + phone videos), TV (IPTV / M3U) or Edit (the cut editor). */
+/** Video tab: Watch (Music TV + phone videos), TV (IPTV / M3U), Ringside (wrestling archive) or Edit (the cut editor). */
 @Composable
 fun VideoHub(s: PlayerUi, vm: VideoEditorViewModel, iptv: IptvViewModel, onImmersive: (Boolean) -> Unit, onModeHandled: () -> Unit = {}, onAddFolder: (android.net.Uri) -> Unit = {}) {
     val activity = LocalContext.current as? Activity
@@ -91,12 +91,14 @@ fun VideoHub(s: PlayerUi, vm: VideoEditorViewModel, iptv: IptvViewModel, onImmer
     BackHandler(enabled = tvFull) { tvFull = false }
     Column(Modifier.fillMaxSize()) {
         if (!tvFull) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
-            ChipRow(listOf("WATCH" to "Watch", "TV" to "TV", "EDIT" to "Edit"), mode) { mode = it }
+            ChipRow(listOf("WATCH" to "Watch", "TV" to "TV", "RINGSIDE" to "Ringside", "EDIT" to "Edit"), mode) { mode = it }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (mode) {
                 "WATCH" -> WatchScreen(s, vm, onImmersive, onEdit = { mode = "EDIT" }, onAddFolder = onAddFolder)
                 "TV" -> IptvScreen(iptv, full = tvFull, onFullscreen = { tvFull = it })
+                "RINGSIDE" -> RingsideScreen(s, androidx.lifecycle.viewmodel.compose.viewModel<com.jaygordonai.audioverse.app.ringside.RingsideViewModel>(),
+                    onPlay = { vm.playQueue(listOf(it), 0); mode = "WATCH" })
                 else -> VideoScreen(vm)
             }
         }

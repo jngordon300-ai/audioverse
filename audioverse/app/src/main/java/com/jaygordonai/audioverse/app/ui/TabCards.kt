@@ -77,6 +77,7 @@ object TabCards {
             listOf(
                 "Watch" to "Phone videos and links; speed, ±10 s, subtitles, resume where you stopped.",
                 "Edit" to "Mark start / End to cut clips; the original is never changed.",
+                "Ringside" to "Your private wrestling archive: import your catalog, search it offline, shortlist matches.",
                 "TV sources" to "Chips at the top: free lists, your M3U, Xtream login, add-ons, Antenna · Tablo, Home TV.",
                 "+ Add" to "M3U link / file, Xtream login (Test connection, then Save) or Add-on (…/manifest.json).",
                 "Check channels" to "Dots show working, offline or no playable stream.",

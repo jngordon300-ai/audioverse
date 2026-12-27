@@ -15,3 +15,7 @@ build/
 keystore/
 *.env
 secrets.properties
+# Ringside: the catalog is private. This repository is public, so it must never be committed.
+ringside*.json
+Ringside*.html
+**/RingsidePrivateSeedTest.kt
