@@ -124,7 +124,7 @@ private fun RingsideList(r: RingsideUi, vm: RingsideViewModel, listState: LazyLi
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Import a file") }, onClick = { menu = false; openFile() })
                         DropdownMenuItem(text = { Text("Export complete database") }, enabled = !r.catalog.isEmpty, onClick = { export(RsPart.ALL) })
-                        DropdownMenuItem(text = { Text("Export selected people (${r.user.favorites.size} favorites)") }, enabled = r.user.favorites.isNotEmpty(), onClick = { export(RsPart.PEOPLE) })
+                        DropdownMenuItem(text = { Text("Export selected people (${r.user.favorites.size} favorite${if (r.user.favorites.size == 1) "" else "s"})") }, enabled = r.user.favorites.isNotEmpty(), onClick = { export(RsPart.PEOPLE) })
                         DropdownMenuItem(text = { Text("Export selected footage (${r.user.shortlist.size} shortlisted)") }, enabled = r.user.shortlist.isNotEmpty(), onClick = { export(RsPart.FOOTAGE) })
                         DropdownMenuItem(text = { Text("Undo last import") }, enabled = r.canUndo, onClick = { menu = false; vm.undoImport() })
                     }
