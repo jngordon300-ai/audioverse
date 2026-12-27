@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.jaygordonai.audioverse.app.ringside.RsCoverage
 import com.jaygordonai.audioverse.app.ringside.RsFilter
 import com.jaygordonai.audioverse.app.ringside.RsImport
 import com.jaygordonai.audioverse.app.ringside.RsMedia
+import com.jaygordonai.audioverse.app.ringside.RsPart
 import com.jaygordonai.audioverse.app.ringside.RsPerson
 import com.jaygordonai.audioverse.app.ringside.RsTab
 import com.jaygordonai.audioverse.app.ringside.RsVideo
@@ -98,8 +100,11 @@ fun RingsideScreen(s: PlayerUi, vm: RingsideViewModel, onPlay: (VideoEntry) -> U
 @Composable
 private fun RingsideList(r: RingsideUi, vm: RingsideViewModel, listState: LazyListState, lastOpened: String?, onOpen: (String) -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::pickImport) }
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::exportTo) }
     var menu by remember { mutableStateOf(false) }
+    // Saved, because Android may restart the app while the file picker is open.
+    var part by rememberSaveable { mutableStateOf(RsPart.ALL.name) }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { u -> vm.exportTo(u, RsPart.valueOf(part)) } }
+    val export = { p: RsPart -> menu = false; part = p.name; create.launch(p.file) }
     val openFile = { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
     val focus = remember { FocusRequester() }
     val f = r.filter
@@ -118,7 +123,9 @@ private fun RingsideList(r: RingsideUi, vm: RingsideViewModel, listState: LazyLi
                     TextButton(onClick = { menu = true }, modifier = Modifier.tvFocus()) { Text("Import / export", color = AV.Amber) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Import a file") }, onClick = { menu = false; openFile() })
-                        DropdownMenuItem(text = { Text("Export catalog and my notes") }, enabled = !r.catalog.isEmpty, onClick = { menu = false; create.launch("ringside-export.json") })
+                        DropdownMenuItem(text = { Text("Export complete database") }, enabled = !r.catalog.isEmpty, onClick = { export(RsPart.ALL) })
+                        DropdownMenuItem(text = { Text("Export selected people (${r.user.favorites.size} favorites)") }, enabled = r.user.favorites.isNotEmpty(), onClick = { export(RsPart.PEOPLE) })
+                        DropdownMenuItem(text = { Text("Export selected footage (${r.user.shortlist.size} shortlisted)") }, enabled = r.user.shortlist.isNotEmpty(), onClick = { export(RsPart.FOOTAGE) })
                         DropdownMenuItem(text = { Text("Undo last import") }, enabled = r.canUndo, onClick = { menu = false; vm.undoImport() })
                     }
                 }
@@ -158,7 +165,6 @@ private fun RingsideList(r: RingsideUi, vm: RingsideViewModel, listState: LazyLi
         if (people.isEmpty() && videos.isEmpty()) item {
             val any = f != RsFilter()
             Text(if (any) "Nothing matches your search and filters." else if (r.tab == RsTab.SHORTLIST) "Tap + on a video lead to shortlist it." else "Nothing here yet.", color = AV.TextMuted, modifier = Modifier.padding(vertical = 8.dp))
-            if (any) TextButton(onClick = { vm.setFilter(RsFilter()) }) { Text("Clear search and filters", color = AV.Amber) }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
@@ -178,6 +184,7 @@ private fun Filters(r: RingsideUi, vm: RingsideViewModel) {
             Pick("Site", f.platform, remember(c) { c.videos.map { it.platform }.filter { it.isNotBlank() }.distinct() }) { vm.setFilter(f.copy(platform = it)) }
             Pick("Coverage", f.coverage?.label.orEmpty(), RsCoverage.entries.map { it.label }) { l -> vm.setFilter(f.copy(coverage = RsCoverage.entries.firstOrNull { it.label == l })) }
         }
+        if (f != RsFilter()) TextButton(onClick = { vm.setFilter(RsFilter()) }, modifier = Modifier.tvFocus()) { Text("✕ Clear filters", color = AV.Amber, fontSize = 13.sp) }
     }
 }
 
@@ -373,7 +380,11 @@ private fun ImportDialog(r: RingsideUi, vm: RingsideViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 when (i) {
                     is RsImport.Catalog -> {
-                        Text("Catalog ${i.catalog.version}: ${i.catalog.people.size} people, ${i.catalog.videos.size} video leads", color = AV.Text)
+                        Text(when (i.part) {
+                            RsPart.ALL -> "Catalog ${i.catalog.version}: ${i.catalog.people.size} people, ${i.catalog.videos.size} video leads"
+                            RsPart.PEOPLE -> "People list: ${i.catalog.people.size} people. Nothing outside it changes."
+                            RsPart.FOOTAGE -> "Footage list: ${i.catalog.videos.size} video leads. Nothing outside it changes."
+                        }, color = AV.Text)
                         Text("People: ${d.newPeople} new, ${d.changedPeople} updated", fontSize = 13.sp)
                         Text("Videos: ${d.newVideos} new, ${d.changedVideos} updated", fontSize = 13.sp)
                         if (d.shortlistAdds > 0) Text("Shortlist: ${d.shortlistAdds} added", fontSize = 13.sp)

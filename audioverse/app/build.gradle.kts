@@ -12,8 +12,8 @@ android {
         applicationId = "com.jaygordonai.audioverse"
         minSdk = 29
         targetSdk = 35
-        versionCode = 48
-        versionName = "0.24.0-alpha"
+        versionCode = 49
+        versionName = "0.24.1-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Media Capture bundles Python + yt-dlp + FFmpeg per CPU type: phones (arm64), older Onn / Google TV boxes (armv7), emulator (x86_64).
     }

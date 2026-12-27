@@ -1,7 +1,7 @@
 ---
 title: AudioVerse Manual
-version: 0.24.0-alpha
-date: 2026-12-26
+version: 0.24.1-alpha
+date: 2026-12-27
 ---
 
 # Welcome to AudioVerse
@@ -11,6 +11,12 @@ AudioVerse is one app for your music, world radio, live TV, video, a two-deck DJ
 Every tab has a quick card of its own: it appears the first time you open the tab after an update, and you can bring it back any time by tapping the tab you're already on at the bottom of the screen.
 
 ## What's new
+
+### 0.24.1
+
+- Ringside: Undo last import no longer removes notes, favorites or links you added after the import.
+- Ringside: export the complete database, your favorite people or your shortlisted footage. Import accepts all three, plus the People export from the old Ringside web page.
+- Ringside: People, Footage and Shortlist each keep their own search, with a Clear filters button.
 
 ### 0.24.0
 
@@ -167,9 +173,9 @@ A research archive of wrestlers and match leads. It opens empty: the catalog is 
 4. In a match, tap + My file to link a video from your folders or home server, and Confirm who's in it to connect people.
 
 - Links open outside AudioVerse. Ringside never downloads anything.
-- Importing again updates the catalog and keeps your favorites, shortlist, notes and links. Undo last import goes back.
-- Import also accepts the Footage export from the old Ringside web page: ticked matches join your shortlist, and nothing is cleared.
-- Export saves the catalog with your notes. Treat that file as private.
+- Importing again updates the catalog and keeps your favorites, shortlist, notes and links. Undo last import takes back what the import brought and keeps anything you added since.
+- Import also accepts the People and Footage exports from the old Ringside web page. People are added or updated, ticked matches join your shortlist, and nothing is cleared.
+- Export offers the complete database, selected people (your favorites) or selected footage (your shortlist). Each file includes your notes on what's in it. Treat it as private.
 
 ## TV
 

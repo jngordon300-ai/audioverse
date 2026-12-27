@@ -42,11 +42,63 @@ class RingsideTest {
 
     @Test fun aliasesSplitOnSpacedSlashesOnly() = assertEquals(listOf("The Comet", "Star/Dust"), base.people[0].aliases)
 
-    @Test fun filtersAreSeparateAndDropOnTabChange() {
-        val f = RsFilter(query = "x", collection = "Collection A", group = "G", platform = "YouTube")
-        assertEquals(listOf("P125"), Ringside.people(base, RsUser(), f.copy(query = "")).map { it.id })
-        assertEquals(RsFilter(query = "x", platform = "YouTube"), f.forVideos())
-        assertEquals("", f.forPeople().platform)
+    @Test fun eachTabKeepsItsOwnSearch() {
+        val ui = RingsideUi(catalog = base, filters = mapOf(RsTab.PEOPLE to RsFilter(query = "c-lane", collection = "Collection A")))
+        assertEquals(listOf("P125"), Ringside.people(base, RsUser(), ui.filter).map { it.id })
+        val footage = ui.copy(tab = RsTab.FOOTAGE)
+        assertEquals(RsFilter(), footage.filter); assertEquals(2, Ringside.videos(base, RsUser(), footage.filter, false).size)
+        assertEquals("c-lane", footage.copy(tab = RsTab.PEOPLE).filter.query)
+    }
+
+    private fun importThen(i: RsImport, start: RsUser, later: (RsUser) -> RsUser): Pair<RsCatalog, RsUser> {
+        val (_, after) = Ringside.apply(i, base, start)
+        return Ringside.undo(Ringside.undoCopy(base, start, after), later(after))!!
+    }
+
+    @Test fun undoKeepsEverythingYouAddedSince() {
+        val i = Ringside.read(cat(listOf(p("P1", "Renamed"), p("P200", "New")), version = "2.0"))
+        val mine = RsUser(setOf("P1", "P200"), setOf("V1"), mapOf("P1" to "typed after", "P200" to "on a new record"), mapOf("V1" to listOf(RsMedia("content://a", "F"))), mapOf("V1" to setOf("P12")), mapOf("V1" to listOf("https://example.com/a")))
+        val (c, u) = importThen(i, RsUser(notes = mapOf("P1" to "old text"))) { mine }
+        assertEquals(Ringside.canonical(base.toJson()), Ringside.canonical(c.toJson())); assertEquals(mine, u)
+    }
+
+    @Test fun undoRemovesOnlyWhatTheImportBrought() {
+        val theirs = RsUser(setOf("P1", "P12"), setOf("V1"), mapOf("P1" to "theirs", "P12" to "theirs"), mapOf("V1" to listOf(RsMedia("content://t", "T"))), mapOf("V1" to setOf("P1", "P12")), mapOf("V1" to listOf("https://example.com/t")))
+        val start = RsUser(favorites = setOf("P1"), participants = mapOf("V1" to setOf("P1")))
+        val i = Ringside.read(Ringside.export(base, theirs))
+        assertEquals("nothing changed since: back to the start", start, importThen(i, start) { it }.second)
+        val u = importThen(i, start) { it.copy(notes = it.notes + ("P12" to "I rewrote this"), sources = mapOf("V1" to it.sources["V1"]!! + "https://example.com/mine")) }.second
+        assertEquals(start.copy(notes = mapOf("P12" to "I rewrote this"), sources = mapOf("V1" to listOf("https://example.com/mine"))), u)
+    }
+
+    @Test fun undoOfAFootageListAndOfAnOldCopy() {
+        val i = Ringside.read("""[{"id":"V2","selected":true}]""")
+        assertEquals(setOf("V1"), importThen(i, RsUser()) { it.copy(shortlist = it.shortlist + "V1") }.second.shortlist)
+        val now = RsUser(notes = mapOf("P1" to "new"))
+        assertEquals("a copy from 0.24.0 has no list of additions", now, Ringside.undo(Ringside.export(base, RsUser(notes = mapOf("P1" to "old"))), now)!!.second)
+        assertNull(Ringside.undo("{", now))
+    }
+
+    @Test fun peopleListFromTheOldPageIsAccepted() {
+        val i = Ringside.read(JSONArray(listOf(p("P1", "Ana B"), p("P300", "New Person"))).toString()) as RsImport.Catalog
+        assertEquals(RsPart.PEOPLE, i.part)
+        val c = Ringside.apply(i, base, RsUser()).first
+        assertEquals(listOf("P1", "P12", "P125", "P300"), c.people.map { it.id }); assertEquals(2, c.videos.size); assertEquals("1.0", c.version)
+        val fresh = Ringside.apply(i, RsCatalog.EMPTY, RsUser()).first
+        assertTrue("it can be saved and opened again", Ringside.read(Ringside.export(fresh, RsUser()), saved = true) is RsImport.Catalog)
+        assertTrue(Ringside.read(JSONArray(listOf(p("P1", "A"), p("P1", "B"))).toString()) is RsImport.Bad)
+        assertTrue(Ringside.read("""[{"id":"P1","name":"A"},{"id":"V1","selected":true}]""") is RsImport.Bad)
+    }
+
+    @Test fun selectedExportsHoldOnlyTheirRecordsAndImportBack() {
+        val u = RsUser(setOf("P125"), setOf("V2"), mapOf("P1" to "private", "P125" to "a", "V1" to "private", "V2" to "b"), sources = mapOf("V1" to listOf("https://example.com/1"), "V2" to listOf("https://example.com/2")))
+        val pe = Ringside.read(Ringside.export(base, u, RsPart.PEOPLE)) as RsImport.Catalog
+        assertEquals(listOf("P125"), pe.catalog.people.map { it.id }); assertTrue(pe.catalog.videos.isEmpty())
+        assertEquals(RsUser(favorites = setOf("P125"), notes = mapOf("P125" to "a")), pe.user)
+        val fo = Ringside.read(Ringside.export(base, u, RsPart.FOOTAGE)) as RsImport.Catalog
+        assertEquals(listOf("V2"), fo.catalog.videos.map { it.id }); assertEquals(setOf("V2"), fo.user!!.notes.keys); assertEquals(setOf("V2"), fo.user!!.sources.keys)
+        listOf(pe, fo).forEach { assertEquals(Ringside.canonical(base.toJson()), Ringside.canonical(Ringside.apply(it, base, u).first.toJson())) }
+        assertEquals(RsPart.ALL, (Ringside.read(Ringside.export(base, u)) as RsImport.Catalog).part)
     }
 
     @Test fun malformedFilesAreRefused() {
@@ -62,7 +114,11 @@ class RingsideTest {
         val u = RsUser(shortlist = setOf("V1"))
         val i = Ringside.read("""[{"id":"V1","selected":false},{"id":"V2","selected":true}]""")
         assertEquals(setOf("V1", "V2"), Ringside.apply(i, base, u).second.shortlist)
-        assertTrue(Ringside.read("""[{"id":"P1","name":"A"}]""") is RsImport.Bad)
+    }
+
+    @Test fun savedFilesOpenPastTheImportLimit() {
+        val big = Ringside.export(base, RsUser(notes = mapOf("P1" to "x"))) + " ".repeat(Ringside.MAX_BYTES)
+        assertTrue(Ringside.read(big) is RsImport.Bad); assertTrue(Ringside.read(big, saved = true) is RsImport.Catalog)
     }
 
     @Test fun exportRoundTripsAndDropsUnsafeReferences() {

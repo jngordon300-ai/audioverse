@@ -24,14 +24,17 @@ data class RingsideUi(
     val catalog: RsCatalog = RsCatalog.EMPTY,
     val user: RsUser = RsUser(),
     val tab: RsTab = RsTab.PEOPLE,
-    val filter: RsFilter = RsFilter(),
+    val filters: Map<RsTab, RsFilter> = emptyMap(),
     /** ID of the open record (P… or V…). */
     val open: String? = null,
     val pending: RsImport? = null,
     val diff: RsDiff? = null,
     val canUndo: Boolean = false,
     val message: String? = null
-)
+) {
+    /** The open tab's own search and filters. */
+    val filter: RsFilter get() = filters[tab] ?: RsFilter()
+}
 
 /**
  * Catalog and personal additions live together in one app-private file, replaced atomically:
@@ -55,7 +58,7 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
     private fun load(): Triple<RsCatalog, RsUser, String?> {
         var c = RsCatalog.EMPTY; var u = RsUser(); var note: String? = null
         if (main.baseFile.exists()) {
-            val saved = try { Ringside.read(main.readFully().toString(Charsets.UTF_8)) } catch (e: Exception) { null }
+            val saved = try { Ringside.read(main.readFully().toString(Charsets.UTF_8), saved = true) } catch (e: Exception) { null }
             if (saved is RsImport.Catalog) { c = saved.catalog; u = saved.user ?: RsUser() }
             else {
                 // Never overwrite something that can't be read: set it aside.
@@ -88,8 +91,8 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- browsing ----------------
 
-    fun setTab(t: RsTab) = _ui.update { s -> if (s.tab == t) s else s.copy(tab = t, open = null, filter = if (t == RsTab.PEOPLE) s.filter.forPeople() else s.filter.forVideos()) }
-    fun setFilter(f: RsFilter) = _ui.update { it.copy(filter = f) }
+    fun setTab(t: RsTab) = _ui.update { s -> if (s.tab == t) s else s.copy(tab = t, open = null) }
+    fun setFilter(f: RsFilter) = _ui.update { it.copy(filters = it.filters + (it.tab to f)) }
     fun open(id: String?) = _ui.update { it.copy(open = id) }
     fun clearMessage() = _ui.update { it.copy(message = null) }
 
@@ -140,32 +143,32 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
             val s = _ui.value; val i = s.pending ?: return@withLock null
             val (c, u) = Ringside.apply(i, s.catalog, s.user)
             val ok = withContext(Dispatchers.IO) {
-                try { write(before, Ringside.export(s.catalog.orStub(), s.user)); write(main, Ringside.export(c.orStub(), u)); true } catch (e: Exception) { false }
+                try { write(before, Ringside.undoCopy(s.catalog.orStub(), s.user, u)); write(main, Ringside.export(c.orStub(), u)); true } catch (e: Exception) { false }
             }
-            if (ok) _ui.update { it.copy(catalog = c, user = u, canUndo = true) }
+            if (ok) _ui.update { it.copy(catalog = c, user = Ringside.apply(i, it.catalog, it.user).second, canUndo = true) }
             if (ok) "Imported. Undo is under Import / export." else "Nothing was changed: couldn't save the import."
         }
         _ui.update { it.copy(pending = null, diff = null, message = msg) }
     }
-    /** Goes back to the copy from just before the last import. */
+    /** Takes the last import back. Anything you added or changed since then stays: see [Ringside.undo]. */
     fun undoImport() = viewModelScope.launch {
         val ok = lock.withLock { withContext(Dispatchers.IO) {
             try {
                 val text = before.readFully().toString(Charsets.UTF_8)
-                val r = Ringside.read(text) as RsImport.Catalog
-                write(main, text); before.delete()
-                _ui.update { it.copy(catalog = r.catalog, user = r.user ?: RsUser(), open = null, canUndo = false) }
+                val (c, u) = Ringside.undo(text, _ui.value.user)!!
+                write(main, Ringside.export(c.orStub(), u)); before.delete()
+                _ui.update { it.copy(catalog = c, user = Ringside.undo(text, it.user)!!.second, open = null, canUndo = false) }
                 true
             } catch (e: Exception) { false }
         } }
-        _ui.update { it.copy(message = if (ok) "The last import was undone." else "Couldn't undo the import.") }
+        _ui.update { it.copy(message = if (ok) "The last import was undone. Your own notes, favorites and links were kept." else "Couldn't undo the import.") }
     }
     /** A valid empty catalog, so an "everything before the first import" copy can be read back. */
     private fun RsCatalog.orStub() = if (root.opt("version") == null) RsCatalog(JSONObject(root.toString()).put("version", "0"), people, videos) else this
 
-    fun exportTo(uri: Uri) = viewModelScope.launch {
+    fun exportTo(uri: Uri, part: RsPart) = viewModelScope.launch {
         val s = _ui.value
-        val ok = withContext(Dispatchers.IO) { try { getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Ringside.export(s.catalog, s.user).toByteArray()) }; true } catch (e: Exception) { false } }
+        val ok = withContext(Dispatchers.IO) { try { getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Ringside.export(s.catalog, s.user, part).toByteArray()) }; true } catch (e: Exception) { false } }
         _ui.update { it.copy(message = if (ok) "Exported. The file holds your notes and choices, no logins." else "Couldn't write that file.") }
     }
 

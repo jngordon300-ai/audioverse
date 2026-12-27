@@ -46,6 +46,11 @@
 - Private addresses only (8181 has no password). The hosted https site can't reach it (mixed content) — use AudioVerse.html opened on the Mac.
 - Antenna channels are MPEG-2 + AC-3, which browsers can't decode: listed with the guide, played via Home TV or the Android app. Tablo streaming channels (H.264/AAC) play here.
 
+## v0.24.1 Ringside fixes
+- Undo last import takes back only what the import brought. Notes, favorites, shortlist entries and links you added since then stay.
+- Three exports: complete database, selected people (favorites), selected footage (shortlist). All three import back, and so does the standalone page's People export.
+- Each tab keeps its own search and filters, with a Clear filters button.
+
 ## v0.24.0 Ringside
 - **Ringside** tab: a private research archive (People, Footage, Shortlist). It opens empty: import your own `ringside.json`; it's checked, previewed and kept in this browser only. Undo last import, export with your notes.
 - The catalog is never bundled in this page or committed to this repository. Source is in `ringside.js`; `AudioVerse.html` and `public/` are not rebuilt until the Chair approves a release.

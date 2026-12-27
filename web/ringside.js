@@ -1,9 +1,12 @@
 // ---------------- Ringside (browser edition) ----------------
 // A private research archive. The catalog is never part of this page: you import your own ringside.json,
 // it is checked, and it stays in this browser. Same file format and rules as the Android app (Ringside.kt).
+const rsBlankFilter = () => ({ q: "", list: "", group: "", collection: "", fav: false, platform: "", coverage: "" });
+const rsFiltered = () => Object.values(RS.f).some(Boolean);
 const RS = {
   data: null, before: store.get("av.ringside.before", null), tab: "people", open: null, pending: null, msg: "", back: null,
-  f: { q: "", list: "", group: "", collection: "", fav: false, platform: "", coverage: "" }
+  // Each tab keeps its own search and filters, so a name typed in People never hides your footage.
+  fs: {}, get f(){ return this.fs[this.tab] ||= rsBlankFilter(); }
 };
 const RS_MAX = 5 * 1024 * 1024, RS_PID = /^P[1-9]\d{0,6}$/, RS_VID = /^V[1-9]\d{0,6}$/;
 const rsBlankUser = () => ({ favorites: [], shortlist: [], notes: {}, media: {}, participants: {}, sources: {} });
@@ -34,11 +37,13 @@ function rsRead(text){
   let o; try { o = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return { bad: ["The file isn't valid JSON"] }; }
   if (Array.isArray(o)) {
     if (!o.length) return { bad: ["The list is empty"] };
-    if (!o.every(r => rsIsObj(r) && RS_VID.test(r.id) && typeof r.selected === "boolean")) return { bad: ["This list isn't a Footage export (each row needs a video ID and a selected flag)"] };
+    // The standalone page's People export is a plain list of full records.
+    if (o.every(r => rsIsObj(r) && RS_PID.test(r.id))) { const r = rsRead(JSON.stringify({ version: "0", people: o, videos: [] })); return r.bad ? r : { catalog: r.catalog, part: "people" }; }
+    if (!o.every(r => rsIsObj(r) && RS_VID.test(r.id) && typeof r.selected === "boolean")) return { bad: ["This list isn't a Ringside export (rows need a person ID, or a video ID and a selected flag)"] };
     return { selected: o.filter(r => r.selected).map(r => r.id), total: o.length };
   }
   if (!rsIsObj(o)) return { bad: ["This isn't a Ringside JSON file"] };
-  let user; if (o.format === "audioverse-ringside") { user = rsReadUser(o.user); o = rsIsObj(o.catalog) ? o.catalog : {}; }
+  let user, part = ""; if (o.format === "audioverse-ringside") { part = ["people", "footage"].includes(o.part) ? o.part : ""; user = rsReadUser(o.user); o = rsIsObj(o.catalog) ? o.catalog : {}; }
   const bad = [];
   if (o.version == null) bad.push('"version" is missing');
   for (const k of ["people", "videos"]) if (!Array.isArray(o[k])) bad.push(`"${k}" is missing`);
@@ -53,12 +58,13 @@ function rsRead(text){
   check(o.people, "people", RS_PID, r => { if (r.reference && !rsSafe(r.reference)) bad.push(`${r.id}: the source link isn't a plain https link`); });
   check(o.videos, "videos", RS_VID, r => { if (!rsSafe(r.url)) bad.push(`${r.id}: the video link isn't a plain https link`);
     if (r.min != null && !(Number(r.min) >= 0)) bad.push(`${r.id}: "min" isn't a number`); });
-  return bad.length ? { bad } : { catalog: o, user };
+  return bad.length ? { bad } : { catalog: o, user, part };
 }
 /** Upsert by ID: incoming values win, unknown fields and missing records are kept, order and IDs never change. */
-function rsMerge(a, b){
+function rsMerge(a, b, part){
   const up = (x = [], y = []) => { const m = new Map(x.map(r => [r.id, r])); y.forEach(r => m.set(r.id, { ...m.get(r.id), ...r })); return [...m.values()]; };
-  return { ...a, ...b, people: up(a?.people, b.people), videos: up(a?.videos, b.videos) };
+  // A list of selected records says nothing about the catalog as a whole, so its version doesn't replace yours.
+  return { ...a, ...(part && a?.people.length + a?.videos.length ? {} : b), people: up(a?.people, b.people), videos: up(a?.videos, b.videos) };
 }
 /** Only adds. Your own note wins over an imported one. */
 function rsMergeUser(a, b){
@@ -69,7 +75,23 @@ function rsMergeUser(a, b){
 const rsNow = () => RS.data || { catalog: { version: "0", people: [], videos: [] }, user: rsBlankUser() };
 function rsApply(i, d){
   if (i.selected) return { catalog: d.catalog, user: { ...d.user, shortlist: rsUniq([...d.user.shortlist, ...i.selected]) } };
-  return { catalog: rsMerge(d.catalog, i.catalog), user: i.user ? rsMergeUser(d.user, i.user) : d.user };
+  return { catalog: rsMerge(d.catalog, i.catalog, i.part), user: i.user ? rsMergeUser(d.user, i.user) : d.user };
+}
+/** What's in a and not in b. A note counts as the same only if its text is the same. */
+function rsUserMinus(a, b){
+  const lists = (x, y, key) => Object.fromEntries(Object.entries(x).map(([k, l]) => { const gone = new Set((y[k] || []).map(key)); return [k, l.filter(v => !gone.has(key(v)))]; }).filter(([, l]) => l.length));
+  return { favorites: a.favorites.filter(x => !b.favorites.includes(x)), shortlist: a.shortlist.filter(x => !b.shortlist.includes(x)), notes: Object.fromEntries(Object.entries(a.notes).filter(([k, v]) => b.notes[k] !== v)),
+    media: lists(a.media, b.media, m => m.uri), participants: lists(a.participants, b.participants, x => x), sources: lists(a.sources, b.sources, x => x) };
+}
+/** Takes an import back: the catalog returns to the copy, and only what the import itself added to your side is removed.
+    Copies made by 0.24.0 don't list that, so then everything of yours is kept. */
+const rsUndo = (copy, now) => ({ catalog: copy.catalog, user: copy.added ? rsUserMinus(now, rsReadUser(copy.added)) : now });
+/** "" is everything. "people" is your favorites and "footage" your shortlist, with only the notes and links on those records. */
+function rsExport(part){
+  const { catalog: c, user: u } = rsNow(), s = new Set(part === "people" ? u.favorites : u.shortlist), pick = m => Object.fromEntries(Object.entries(m).filter(([k]) => s.has(k)));
+  const d = !part ? { catalog: c, user: u } : part === "people" ? { catalog: { ...c, people: c.people.filter(p => s.has(p.id)), videos: [] }, user: { ...rsBlankUser(), favorites: u.favorites, notes: pick(u.notes) } }
+    : { catalog: { ...c, people: [], videos: c.videos.filter(v => s.has(v.id)) }, user: { ...rsBlankUser(), shortlist: u.shortlist, notes: pick(u.notes), media: pick(u.media), participants: pick(u.participants), sources: pick(u.sources) } };
+  return { format: "audioverse-ringside", formatVersion: 1, part: part || "all", ...d };
 }
 /** The whole state is one value, so a save lands completely or not at all. */
 function rsWrite(d){ try { localStorage.setItem("av.ringside", JSON.stringify(d)); RS.data = d; return true; } catch { RS.msg = "Couldn't save: this browser's storage is full or turned off."; return false; } }
@@ -116,7 +138,7 @@ VIEWS.ringside = function(){
     (empty ? `<div class="card"><b>Add your catalog</b><p class="mut">Pick your ringside.json file once. It's checked first, then kept in this browser and works offline. Nothing is uploaded.</p><button class="pri" data-rs="import">Import ringside.json</button></div>` :
     `<div class="chips">${[["people", "People"], ["footage", "Footage"], ["shortlist", "Shortlist " + u.shortlist.length]].map(([k, l]) => `<button class="chip ${RS.tab === k ? "on" : ""}" data-rs="tab" data-k="${k}">${l}</button>`).join("")}</div>
     <input type="search" id="rsQ" value="${esc(RS.f.q)}" placeholder="${RS.tab === "people" ? "Name, alias or ID" : "Match, show or ID"}" aria-label="Search Ringside">
-    <div class="row" style="margin:8px 0">${RS.tab === "people" ? rsPick("list", "List", c.people.map(x => x.list)) + rsPick("group", "Group", c.people.map(x => x.group)) + rsPick("collection", "Collection", c.people.map(x => x.collection)) + `<button data-rs="favonly" aria-pressed="${RS.f.fav}">${RS.f.fav ? "★ Favorites only" : "☆ Favorites"}</button>` : rsPick("platform", "Site", c.videos.map(x => x.platform)) + rsPick("coverage", "Coverage", ["Full match", "Edit", "Clip", "Coverage unknown"])}</div>
+    <div class="row" style="margin:8px 0">${RS.tab === "people" ? rsPick("list", "List", c.people.map(x => x.list)) + rsPick("group", "Group", c.people.map(x => x.group)) + rsPick("collection", "Collection", c.people.map(x => x.collection)) + `<button data-rs="favonly" aria-pressed="${RS.f.fav}">${RS.f.fav ? "★ Favorites only" : "☆ Favorites"}</button>` : rsPick("platform", "Site", c.videos.map(x => x.platform)) + rsPick("coverage", "Coverage", ["Full match", "Edit", "Clip", "Coverage unknown"])}<button id="rsClear" data-rs="clear" style="${rsFiltered() ? "" : "display:none"}">✕ Clear filters</button></div>
     <div id="rsRows">${rsRows()}</div>`);
 };
 
@@ -126,7 +148,7 @@ function rsPreview(i){
   RS.pending = i; const n = rsApply(i, d), adds = n.user.shortlist.length - d.user.shortlist.length;
   const cnt = k => { const m = new Map(d.catalog[k].map(r => [r.id, canon(r)])); return [n.catalog[k].filter(r => !m.has(r.id)).length, n.catalog[k].filter(r => m.has(r.id) && m.get(r.id) !== canon(r)).length]; };
   const [pn, pc] = cnt("people"), [vn, vc] = cnt("videos");
-  modal(`<b>Import this file?</b><div>${i.selected ? `<p>Footage export: ${i.selected.length} of ${i.total} selected, ${adds} new for your shortlist</p>` : `<p>Catalog ${esc(i.catalog.version)}: ${i.catalog.people.length} people, ${i.catalog.videos.length} video leads</p><div>People: ${pn} new, ${pc} updated</div><div>Videos: ${vn} new, ${vc} updated</div>${adds ? `<div>Shortlist: ${adds} added</div>` : ""}`}</div>
+  modal(`<b>Import this file?</b><div>${i.selected ? `<p>Footage export: ${i.selected.length} of ${i.total} selected, ${adds} new for your shortlist</p>` : `<p>${i.part ? (i.part === "people" ? `People list: ${i.catalog.people.length} people` : `Footage list: ${i.catalog.videos.length} video leads`) + ". Nothing outside it changes." : `Catalog ${esc(i.catalog.version)}: ${i.catalog.people.length} people, ${i.catalog.videos.length} video leads`}</p><div>People: ${pn} new, ${pc} updated</div><div>Videos: ${vn} new, ${vc} updated</div>${adds ? `<div>Shortlist: ${adds} added</div>` : ""}`}</div>
     <p class="mut">Your favorites, shortlist, notes and links are never removed.</p><div class="row"><button class="pri" data-rs="confirm">Import</button><button data-rs="cancel">Cancel</button></div>`);
 }
 document.body.insertAdjacentHTML("beforeend", '<input type="file" id="rsInput" accept=".json,application/json" hidden>');
@@ -138,11 +160,15 @@ document.addEventListener("click", e => {
     case "cancel": RS.pending = null; modal(""); break;
     case "confirm": { const i = RS.pending, old = RS.data; RS.pending = null; modal(""); if (!i) break;
       // Keep the copy from before the import first; if either save fails, nothing changes.
-      try { localStorage.setItem("av.ringside.before", JSON.stringify(rsNow())); } catch { RS.msg = "Nothing was changed: couldn't save the import."; render(); break; }
-      if (rsWrite(rsApply(i, rsNow()))) { RS.before = store.get("av.ringside.before", null); RS.msg = "Imported."; } else { RS.data = old; } render(); break; }
-    case "undo": if (RS.before && rsWrite(RS.before)) { RS.before = null; try { localStorage.removeItem("av.ringside.before"); } catch {} RS.open = null; RS.msg = "The last import was undone."; } render(); break;
-    case "export": { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: "audioverse-ringside", formatVersion: 1, ...rsNow() }, null, 2)], { type: "application/json" })); a.download = "ringside-export.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); break; }
-    case "tab": { const people = el.dataset.k === "people"; RS.tab = el.dataset.k; Object.assign(RS.f, people ? { platform: "", coverage: "" } : { list: "", group: "", collection: "", fav: false }); render(); break; }
+      const next = rsApply(i, rsNow());
+      try { localStorage.setItem("av.ringside.before", JSON.stringify({ ...rsNow(), added: rsUserMinus(next.user, rsNow().user) })); } catch { RS.msg = "Nothing was changed: couldn't save the import."; render(); break; }
+      if (rsWrite(next)) { RS.before = store.get("av.ringside.before", null); RS.msg = "Imported."; } else { RS.data = old; } render(); break; }
+    case "undo": if (RS.before && rsWrite(rsUndo(RS.before, rsNow().user))) { RS.before = null; try { localStorage.removeItem("av.ringside.before"); } catch {} RS.open = null; RS.msg = "The last import was undone. Your own notes, favorites and links were kept."; } render(); break;
+    case "export": { const u = rsNow().user, row = (part, label, n) => `<div><button data-rs="save" data-part="${part}" ${n === 0 ? "disabled" : ""}>${label}</button></div>`;
+      modal(`<b>Export</b><div class="list" style="margin:10px 0">${row("", "Complete database")}${row("people", `Selected people (${u.favorites.length} favorites)`, u.favorites.length)}${row("footage", `Selected footage (${u.shortlist.length} shortlisted)`, u.shortlist.length)}</div><p class="mut">Each file includes your notes on what's in it. Treat it as private. AudioVerse can import all three.</p><div class="row"><button data-rs="cancel">Cancel</button></div>`); break; }
+    case "save": { const part = el.dataset.part, a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(rsExport(part), null, 2)], { type: "application/json" })); a.download = `ringside-${part || "complete"}.json`; a.click(); modal(""); setTimeout(() => URL.revokeObjectURL(a.href), 5000); break; }
+    case "tab": RS.tab = el.dataset.k; render(); break;
+    case "clear": RS.fs[RS.tab] = rsBlankFilter(); render(); $("#rsQ")?.focus(); break;
     case "favonly": RS.f.fav = !RS.f.fav; render(); break;
     case "open": RS.back = RS.open ? RS.back : id; RS.open = id; render(); $("#main").scrollTop = 0; $("#rsBack")?.focus(); break;
     case "back": RS.open = null; render(); document.querySelector(`[data-rs=open][data-id="${RS.back}"]`)?.focus(); break;
@@ -155,7 +181,7 @@ document.addEventListener("click", e => {
     case "addwho": { const q = $("#rsWho").value, m = q.trim() ? rsPeople(q, true) : []; if (m.length !== 1) { RS.msg = m.length ? `${m.length} people match. Type more of the name or use the ID.` : "Nobody matches that."; render(); } else rsEdit(u => { u.participants[id] = rsUniq([...(u.participants[id] || []), m[0].id]); }); break; }
   }
 });
-document.addEventListener("input", e => { if (e.target.id === "rsQ") { RS.f.q = e.target.value.slice(0, 80); $("#rsRows").innerHTML = rsRows(); } });
+document.addEventListener("input", e => { if (e.target.id === "rsQ") { RS.f.q = e.target.value.slice(0, 80); $("#rsRows").innerHTML = rsRows(); $("#rsClear").style.display = rsFiltered() ? "" : "none"; } });
 document.addEventListener("change", e => {
   if (e.target.dataset?.rsf) { RS.f[e.target.dataset.rsf] = e.target.value; render(); }
   else if (e.target.dataset?.rsp) { const p = e.target.dataset.rsp, on = e.target.checked; rsEdit(u => { const a = new Set(u.participants[e.target.dataset.id] || []); on ? a.add(p) : a.delete(p); if (a.size) u.participants[e.target.dataset.id] = [...a]; else delete u.participants[e.target.dataset.id]; }); }

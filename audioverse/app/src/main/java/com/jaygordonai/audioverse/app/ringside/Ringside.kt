@@ -43,7 +43,7 @@ class RsCatalog(val root: JSONObject, val people: List<RsPerson>, val videos: Li
     fun toJson(): JSONObject = JSONObject(root.toString())
         .put("people", JSONArray().also { a -> people.forEach { a.put(it.raw) } })
         .put("videos", JSONArray().also { a -> videos.forEach { a.put(it.raw) } })
-    companion object { val EMPTY = RsCatalog(JSONObject(), emptyList(), emptyList()) }
+    companion object { val EMPTY = RsCatalog(JSONObject().put("version", "0"), emptyList(), emptyList()) }
 }
 
 /** A saved file for a match: a home-server item (jellyfin://video/<id>) or a video from a picked folder. */
@@ -63,20 +63,22 @@ data class RsUser(
 
 enum class RsCoverage(val label: String) { FULL("Full match"), EDIT("Edit"), CLIP("Clip"), UNKNOWN("Coverage unknown") }
 
+/** One tab's search and filters. Each tab keeps its own, so a name typed in People never hides your footage. */
 data class RsFilter(
     val query: String = "", val list: String = "", val group: String = "", val collection: String = "",
     val favoritesOnly: Boolean = false, val platform: String = "", val coverage: RsCoverage? = null
-) {
-    /** Switching tabs keeps the search text and drops filters the other tab doesn't have. */
-    fun forPeople() = RsFilter(query = query, list = list, group = group, collection = collection, favoritesOnly = favoritesOnly)
-    fun forVideos() = RsFilter(query = query, platform = platform, coverage = coverage)
+)
+
+/** Which records a file holds. ALL is the whole archive; the others are lists that only ever add to it. */
+enum class RsPart(val key: String, val file: String) {
+    ALL("all", "ringside-complete.json"), PEOPLE("people", "ringside-people.json"), FOOTAGE("footage", "ringside-footage.json")
 }
 
 /** What an import file holds, checked and ready to preview. Nothing is changed until [Ringside.apply]. */
 sealed class RsImport {
     data class Bad(val problems: List<String>) : RsImport()
     /** A catalog, with your own additions if the file was exported from AudioVerse. */
-    class Catalog(val catalog: RsCatalog, val user: RsUser?) : RsImport()
+    class Catalog(val catalog: RsCatalog, val user: RsUser?, val part: RsPart = RsPart.ALL) : RsImport()
     /** The standalone page's Footage export: video IDs with a selected flag. */
     class Selections(val selected: Set<String>, val total: Int) : RsImport()
 }
@@ -92,18 +94,20 @@ object Ringside {
 
     // ---------------- reading and checking ----------------
 
-    fun read(text: String): RsImport {
-        if (text.length > MAX_BYTES) return RsImport.Bad(listOf("The file is larger than 5 MB"))
+    /** [saved] is for AudioVerse's own files: they may grow past the limits for picked files and must still open. */
+    fun read(text: String, saved: Boolean = false): RsImport {
+        if (!saved && text.length > MAX_BYTES) return RsImport.Bad(listOf("The file is larger than 5 MB"))
         val t = text.trim().removePrefix("\uFEFF").trim()
         return try {
             when {
-                t.startsWith("[") -> readSelections(JSONArray(t))
+                t.startsWith("[") -> readList(JSONArray(t))
                 t.startsWith("{") -> {
                     val o = JSONObject(t)
                     if (o.optString("format") == EXPORT_FORMAT) {
-                        val c = readCatalog(o.optJSONObject("catalog") ?: JSONObject())
-                        if (c is RsImport.Catalog) RsImport.Catalog(c.catalog, userFrom(o.optJSONObject("user") ?: JSONObject())) else c
-                    } else readCatalog(o)
+                        val c = readCatalog(o.optJSONObject("catalog") ?: JSONObject(), saved)
+                        val part = RsPart.entries.firstOrNull { it.key == o.optString("part") } ?: RsPart.ALL
+                        if (c is RsImport.Catalog) RsImport.Catalog(c.catalog, userFrom(o.optJSONObject("user") ?: JSONObject()), part) else c
+                    } else readCatalog(o, saved)
                 }
                 else -> RsImport.Bad(listOf("This isn't a Ringside JSON file"))
             }
@@ -111,14 +115,14 @@ object Ringside {
         catch (e: StackOverflowError) { RsImport.Bad(listOf("The file isn't valid JSON")) }
     }
 
-    private fun readCatalog(o: JSONObject): RsImport {
+    private fun readCatalog(o: JSONObject, saved: Boolean = false): RsImport {
         val bad = ArrayList<String>()
         val pa = o.optJSONArray("people"); val va = o.optJSONArray("videos")
         if (o.opt("version") == null) bad += "\"version\" is missing"
         if (pa == null) bad += "\"people\" is missing"
         if (va == null) bad += "\"videos\" is missing"
         if (pa == null || va == null) return RsImport.Bad(bad)
-        if (pa.length() + va.length() > MAX_RECORDS) return RsImport.Bad(listOf("Too many records"))
+        if (!saved && pa.length() + va.length() > MAX_RECORDS) return RsImport.Bad(listOf("Too many records"))
         val people = ArrayList<RsPerson>(); val videos = ArrayList<RsVideo>()
         check(pa, "people", PERSON_ID, bad) { r ->
             val ref = r.optString("reference")
@@ -148,13 +152,21 @@ object Ringside {
         }
     }
 
+    /** The standalone page exports plain lists: People rows (the full records), or Footage rows with a selected flag. */
+    private fun readList(a: JSONArray): RsImport {
+        val people = a.length() > 0 && (0 until a.length()).all { i -> (a.optJSONObject(i)?.opt("id") as? String)?.let(PERSON_ID::matches) == true }
+        if (!people) return readSelections(a)
+        val r = readCatalog(JSONObject().put("version", "0").put("people", a).put("videos", JSONArray()))
+        return if (r is RsImport.Catalog) RsImport.Catalog(r.catalog, null, RsPart.PEOPLE) else r
+    }
+
     private fun readSelections(a: JSONArray): RsImport {
         val on = LinkedHashSet<String>(); var n = 0
         for (i in 0 until a.length()) {
             val r = a.optJSONObject(i) ?: return RsImport.Bad(listOf("Row ${i + 1} isn't a record"))
             val id = r.optString("id")
             if (!VIDEO_ID.matches(id) || r.opt("selected") !is Boolean)
-                return RsImport.Bad(listOf("This list isn't a Footage export (each row needs a video ID and a selected flag)"))
+                return RsImport.Bad(listOf("This list isn't a Ringside export (rows need a person ID, or a video ID and a selected flag)"))
             n++; if (r.getBoolean("selected")) on += id
         }
         return if (n == 0) RsImport.Bad(listOf("The list is empty")) else RsImport.Selections(on, n)
@@ -166,7 +178,7 @@ object Ringside {
      * Upsert by ID. Order and IDs of existing records stay; new ones go at the end. Values in the
      * incoming record win, fields it doesn't have are kept, and records missing from it are not removed.
      */
-    fun merge(old: RsCatalog, new: RsCatalog): RsCatalog {
+    fun merge(old: RsCatalog, new: RsCatalog, part: RsPart = RsPart.ALL): RsCatalog {
         fun over(a: JSONObject?, b: JSONObject): JSONObject {
             val out = if (a == null) JSONObject() else JSONObject(a.toString())
             b.keys().forEach { k -> out.put(k, b.get(k)) }
@@ -177,7 +189,8 @@ object Ringside {
             n.forEach { r -> m[id(r)] = make(over(m[id(r)]?.let(raw), raw(r))) }
             return m.values.toList()
         }
-        val root = over(old.root, new.root).apply { remove("people"); remove("videos") }
+        // A list of selected records says nothing about the catalog as a whole, so its version doesn't replace yours.
+        val root = (if (part != RsPart.ALL && !old.isEmpty) JSONObject(old.root.toString()) else over(old.root, new.root)).apply { remove("people"); remove("videos") }
         return RsCatalog(root, up(old.people, new.people, { it.id }, { it.raw }, ::RsPerson), up(old.videos, new.videos, { it.id }, { it.raw }, ::RsVideo))
     }
 
@@ -193,9 +206,37 @@ object Ringside {
 
     fun apply(i: RsImport, c: RsCatalog, u: RsUser): Pair<RsCatalog, RsUser> = when (i) {
         is RsImport.Bad -> c to u
-        is RsImport.Catalog -> merge(c, i.catalog) to (i.user?.let { mergeUser(u, it) } ?: u)
+        is RsImport.Catalog -> merge(c, i.catalog, i.part) to (i.user?.let { mergeUser(u, it) } ?: u)
         // Unticked rows are ignored: a partial export must not clear earlier choices.
         is RsImport.Selections -> c to u.copy(shortlist = u.shortlist + i.selected)
+    }
+
+    // ---------------- undoing an import ----------------
+
+    private fun <T> minus(a: Map<String, Collection<T>>, b: Map<String, Collection<T>>): Map<String, List<T>> =
+        a.mapValues { (k, l) -> l - b[k].orEmpty().toSet() }.filterValues { it.isNotEmpty() }
+
+    /** What's in [a] and not in [b]. A note counts as the same only if its text is the same. */
+    fun userMinus(a: RsUser, b: RsUser): RsUser = RsUser(
+        favorites = a.favorites - b.favorites, shortlist = a.shortlist - b.shortlist, notes = a.notes.filter { (k, v) -> b.notes[k] != v },
+        media = a.media.mapValues { (k, l) -> val gone = b.media[k].orEmpty().map { it.uri }.toSet(); l.filterNot { it.uri in gone } }.filterValues { it.isNotEmpty() },
+        participants = minus(a.participants, b.participants).mapValues { it.value.toSet() },
+        sources = minus(a.sources, b.sources)
+    )
+
+    /** The copy kept for Undo: the archive before the import, and exactly which of your additions the import brought. */
+    fun undoCopy(c: RsCatalog, u: RsUser, after: RsUser): String =
+        JSONObject(export(c, u)).put("added", userJson(userMinus(after, u))).toString()
+
+    /**
+     * Takes an import back. The catalog returns to the copy; your own additions are never replaced by it.
+     * Only what the import itself added is removed, and only if you haven't changed it since.
+     * A copy made by 0.24.0 doesn't list that, so then everything of yours is kept.
+     */
+    fun undo(copy: String, now: RsUser): Pair<RsCatalog, RsUser>? {
+        val r = read(copy, saved = true) as? RsImport.Catalog ?: return null
+        val added = try { JSONObject(copy).optJSONObject("added") } catch (e: Exception) { null }
+        return r.catalog to (if (added == null) now else userMinus(now, userFrom(added)))
     }
 
     fun preview(i: RsImport, c: RsCatalog, u: RsUser): RsDiff {
@@ -318,8 +359,17 @@ object Ringside {
         )
     }
 
-    fun export(c: RsCatalog, u: RsUser): String =
-        JSONObject().put("format", EXPORT_FORMAT).put("formatVersion", 1).put("catalog", c.toJson()).put("user", userJson(u)).toString(2)
+    /** ALL is everything. PEOPLE is your favorites and FOOTAGE your shortlist, each with only the notes and links on those records. */
+    fun export(c: RsCatalog, u: RsUser, part: RsPart = RsPart.ALL): String {
+        val (cat, usr) = when (part) {
+            RsPart.ALL -> c to u
+            RsPart.PEOPLE -> RsCatalog(c.root, c.people.filter { it.id in u.favorites }, emptyList()) to
+                RsUser(favorites = u.favorites, notes = u.notes.filterKeys { it in u.favorites })
+            RsPart.FOOTAGE -> RsCatalog(c.root, emptyList(), c.videos.filter { it.id in u.shortlist }) to u.shortlist.let { s ->
+                RsUser(shortlist = s, notes = u.notes.filterKeys { it in s }, media = u.media.filterKeys { it in s }, participants = u.participants.filterKeys { it in s }, sources = u.sources.filterKeys { it in s }) }
+        }
+        return JSONObject().put("format", EXPORT_FORMAT).put("formatVersion", 1).put("part", part.key).put("catalog", cat.toJson()).put("user", userJson(usr)).toString(2)
+    }
 
     /** True when [a] is an older catalog version than [b] ("1.2" < "1.10"). */
     fun older(a: String, b: String): Boolean {
