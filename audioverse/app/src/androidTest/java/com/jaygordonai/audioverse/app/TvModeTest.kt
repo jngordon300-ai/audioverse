@@ -78,11 +78,17 @@ class TvModeTest {
         try { tvMode() } finally { shell("wm size reset"); shell("wm density reset"); TvMode.set(ctx, TvMode.Setting.AUTO) }
     }
     private fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).use { java.io.FileInputStream(it.fileDescriptor).readBytes() }; SystemClock.sleep(400) }
+    /** Compose screens don't answer Android's own text search, so look through what's on screen. */
+    private fun find(n: android.view.accessibility.AccessibilityNodeInfo, label: String): android.view.accessibility.AccessibilityNodeInfo? {
+        if (n.text?.toString()?.startsWith(label) == true) return n
+        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> find(c, label)?.let { return it } }
+        return null
+    }
     /** Presses something on screen by its label. */
     private fun tap(label: String) {
         val end = SystemClock.uptimeMillis() + 8_000
         while (SystemClock.uptimeMillis() < end) {
-            var n = ins.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)?.firstOrNull()
+            var n = ins.uiAutomation.rootInActiveWindow?.let { find(it, label) }
             while (n != null && !n.isClickable) n = n.parent
             if (n?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true) { SystemClock.sleep(500); return }
             SystemClock.sleep(200)
