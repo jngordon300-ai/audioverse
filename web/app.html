@@ -113,7 +113,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
 .rp-fields input,.modal label input,.modal label select{margin-top:4px}
 .rp-panel select,.modal select,.modal input[type=time]{color:var(--t);background:var(--s2);border:1px solid var(--l);border-radius:8px;padding:6px}
 .rp-clips{display:flex;flex-direction:column;gap:6px}.rp-clip{border-top:1px solid var(--l);padding:7px 0}
-#tvBox{position:relative;background:#000}#tvBox video{display:block;width:100%}#tvBox:fullscreen video{height:100%}#tvOver{position:absolute;inset:0;pointer-events:none;color:#fff}.tvnum{position:absolute;left:4%;top:6%;background:#0b0c10e6;border:2px solid var(--a);border-radius:14px;padding:10px 20px}.tvnum b{display:block;font-size:34px;color:var(--a)}.tvnote{position:absolute;top:6%;left:50%;transform:translateX(-50%);background:#0b0c10e6;border-radius:10px;padding:10px 18px}.tvinfo{position:absolute;left:0;right:0;bottom:0;background:#0b0c10e6;padding:12px 18px}#tvBox:not(:fullscreen) .tvinfo{bottom:auto;top:0}.tvinfo .row{display:flex;gap:14px;align-items:center}.tvinfo .grow{flex:1;min-width:0}.tvinfo .no{font-size:26px;color:var(--a)}.tvinfo .bar{height:4px;background:#ffffff40;border-radius:2px;margin:6px 0;overflow:hidden}.tvinfo .bar i{display:block;height:100%;background:var(--a)}.tvinfo .nx{opacity:.8}#tvBox:fullscreen .tvinfo{padding:22px 44px;font-size:20px}#tvBox:fullscreen .no{font-size:40px}#rpFooter[hidden]{display:none}#rpPreview audio{width:100%}
+#tvBox{position:relative;background:#000}#tvBox video{display:block;width:100%}#tvBox:fullscreen video{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}#tvOver{position:absolute;inset:0;pointer-events:none;color:#fff}.tvnum{position:absolute;left:4%;top:6%;background:#0b0c10e6;border:2px solid var(--a);border-radius:14px;padding:10px 20px}.tvnum b{display:block;font-size:34px;color:var(--a)}.tvnote{position:absolute;top:6%;left:50%;transform:translateX(-50%);background:#0b0c10e6;border-radius:10px;padding:10px 18px}.tvinfo{position:absolute;left:0;right:0;bottom:0;background:#0b0c10e6;padding:12px 18px}#tvBox:not(:fullscreen) .tvinfo{bottom:auto;top:0}.tvinfo .row{display:flex;gap:14px;align-items:center}.tvinfo .grow{flex:1;min-width:0}.tvinfo .no{font-size:26px;color:var(--a)}.tvinfo .bar{height:4px;background:#ffffff40;border-radius:2px;margin:6px 0;overflow:hidden}.tvinfo .bar i{display:block;height:100%;background:var(--a)}.tvinfo .nx{opacity:.8}#tvBox:fullscreen .tvinfo{padding:22px 44px;font-size:20px}#tvBox:fullscreen .no{font-size:40px}#rpFooter[hidden]{display:none}#rpPreview audio{width:100%}
 @media(max-width:480px){.rp-grid{grid-template-columns:1fr}.rp-fields{grid-template-columns:1fr}main{padding:12px}}
 /* Watch Pro */
 .wp-drop{border-style:dashed}.wp-tools{margin-top:8px}.wp-tools label,.wp-edit label{color:var(--m);font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -671,9 +671,9 @@ async function tvPlayAddon(ch, v, fail){
   tryOne();
 }
 let hls = null, mts = null;
-function tvStop(keepLive){ if (!keepLive && typeof homeClose === "function") homeClose(); try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
+function tvStop(keepLive){ clearTimeout(TVX.watch); { const v = $("#tvVideo"); if (v) v.onerror = null; } if (!keepLive && typeof homeClose === "function") homeClose(); try { hls && hls.destroy(); } catch {} try { mts && (mts.unload(), mts.detachMediaElement(), mts.destroy()); } catch {} hls = mts = null; }
 // Channel surfing: the name shows at once, but only the channel you stop on opens a stream or takes a tuner.
-const TVX = { tk: 0, num: "", numT: 0, info: 0, infoT: 0, held: 0, settle: 0, tuned: -1, cur: null, prev: null, tries: 0, okAt: 0 };
+const TVX = { tk: 0, num: "", numT: 0, info: 0, infoT: 0, held: 0, settle: 0, tuned: -1, watch: 0, cur: null, prev: null, tries: 0, okAt: 0 };
 const tvNo = c => c.no || String(c.i + 1);
 const tvName = c => c.no && c.name.startsWith(c.no) ? c.name.slice(c.no.length).trim() || c.name : c.name;
 /** The exact number; or "3" for 3.1; or "101" for 10.1. Nothing else ever tunes. */
@@ -731,13 +731,19 @@ function tvOpen(ch){
 }
 function tvPlayUrl(url, v, fail){
   const isTs = /\.ts(\?|$)/i.test(url), isHls = /\.m3u8(\?|$)/i.test(url);
-  if (!isTs && v.canPlayType("application/vnd.apple.mpegurl")) { v.src = url; v.play().catch(() => {}); return; } // Safari: native HLS
+  const tk = TVX.tk; clearTimeout(TVX.watch);
+  TVX.watch = setTimeout(() => { if (tk === TVX.tk && !TVX.okAt && !S.tv.perr) fail("Can't play this channel (no picture after 20 seconds). It may be offline or block browsers."); }, 20000);
   const tryHls = () => {
     if (!window.Hls || !Hls.isSupported()) return fail("This browser can't play HLS streams.");
     hls = new Hls({ lowLatencyMode: true }); hls.loadSource(url); hls.attachMedia(v);
     hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
     hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) fail("Can't play this channel (" + d.details + "). It may be offline or block browsers."); });
   };
+  // Safari, and newer Chrome, play HLS themselves. If that fails before any picture, hls.js gets a try; either way it's reported.
+  if (!isTs && v.canPlayType("application/vnd.apple.mpegurl")) {
+    v.onerror = () => { v.onerror = null; if (tk !== TVX.tk) return; if (!TVX.okAt && window.Hls && Hls.isSupported()) { v.removeAttribute("src"); tryHls(); } else fail("Can't play this channel. It may be offline or block browsers."); };
+    v.src = url; v.play().catch(() => {}); return;
+  }
   if ((isTs || !isHls) && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
     mts = mpegts.createPlayer({ type: "mpegts", isLive: true, url }, { enableWorker: false });
     mts.attachMediaElement(v); mts.load(); v.play().catch(() => {});
@@ -1064,7 +1070,7 @@ const VIEWS = {
     const compact = T.playing && !T.lists;
     const recent = T.recent.length > 1 ? `<div class="mut" style="font-size:12px">Recent</div><div class="chips">${T.recent.map((c, k) => `<span class="chip ${T.playing?.i === c.i ? "on" : ""}" data-act="tvrecent" data-n="${k}">${esc(c.name)}</span>`).join("")}</div>` : "";
     const player = `<div style="${T.playing ? "" : "display:none"}"><div id="tvSlot"></div>
-        <div class="row"><b class="grow">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span><span class="mut" id="tvFeed">${esc(T.feed || "")}</span>
+        <div class="row"><b class="grow" style="flex:1 1 190px">${esc(T.playing?.name || "")}</b><span class="mut" id="tvErr">${esc(T.perr || T.playing?.group || "")}</span><span class="mut" id="tvFeed">${esc(T.feed || "")}</span>
         <button data-act="tvretry" id="tvRetry" style="${T.perr && !/^(Reconnecting|Tuning|Feed)/.test(T.perr) ? "" : "display:none"}">Try again</button><button data-act="tvlast" id="tvLast" ${TVX.prev ? `title="Last channel: ${esc(TVX.prev.name)} (L)"` : "disabled title=\"Last channel (L)\""}>↩ Last</button><button data-act="tvinfo" title="Info (I)">Info</button><button data-act="tvprev" title="Previous channel (↓)">◀ CH</button><button data-act="tvnext" title="Next channel (↑)">CH ▶</button><button data-act="tvfull" title="Full screen (F)">⛶</button><button class="icon" data-act="tvstop" title="Stop">✕</button></div>
         <div class="mut" style="font-size:11px">↑ / ↓ channel · type a number (3.1) · L last · I info · F full screen</div></div>`;
     if (compact) return `<div class="row"><div class="grow mut" style="font-size:13px">${esc(cur?.name || "TV")} · ${T.channels.length} channels</div><button class="link" data-act="tvlists" data-k="1">Lists ▾</button></div>

@@ -87,7 +87,8 @@ class TvModeTest {
 
         val act = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val vm = main { ViewModelProvider(act)[IptvViewModel::class.java] }
-        fun on() = vm.ui.value.playing?.number; fun heard() = vm.ui.value.isPlaying
+        fun on(): String? = vm.ui.value.playing?.number
+        fun heard(): Boolean = vm.ui.value.isPlaying
         main { vm.importText(m3u, "Test channels") }
         until("list loaded") { vm.ui.value.total == 6 }
         main { vm.setGuide(vm.ui.value.selectedId!!, "$base/guide.xml"); vm.loadAllGuide(force = true) }
