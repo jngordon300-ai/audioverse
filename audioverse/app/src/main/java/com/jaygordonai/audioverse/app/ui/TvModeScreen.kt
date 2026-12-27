@@ -132,13 +132,21 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
     androidx.activity.compose.BackHandler { send(TvCmd.Act(TvAction.BACK)) }   // gesture Back on phones
     // The guide can shrink while it's open (another source, a removed favorite).
     LaunchedEffect(g.rows.size, g.source) { if (st.row >= g.rows.size) st = st.copy(row = (g.rows.size - 1).coerceAtLeast(0), col = 0) }
-    LaunchedEffect(g.rows.isNotEmpty()) { if (st.layer == TvLayer.GUIDE) st = TvRules.guide(st, ctxNow) }
+    // Listings arrive after the channels: until you move, keep the highlight on what's on now.
+    LaunchedEffect(g.rows) { if (st.layer == TvLayer.GUIDE && poke == 0) st = TvRules.guide(st, ctxNow) }
     LaunchedEffect(s.playing == null) { if (s.playing == null && st.layer != TvLayer.GUIDE) st = TvRules.guide(st, ctxNow) }
     LaunchedEffect(st.digits) { if (st.digits.isNotEmpty()) { kotlinx.coroutines.delay(2_000); send(TvCmd.NumberDone) } }
     LaunchedEffect(st.layer, poke, s.playing?.index, s.playError, s.buffering) {
         if (st.layer == TvLayer.INFO && s.playError == null && !s.buffering) { kotlinx.coroutines.delay(5_000); if (st.layer == TvLayer.INFO) st = st.copy(layer = TvLayer.WATCH) }
     }
     val view = LocalView.current
+    DisposableEffect(Unit) {
+        val w = (view.context as? android.app.Activity)?.window
+        val bars = w?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
     DisposableEffect(s.playing != null) { view.keepScreenOn = s.playing != null; onDispose { view.keepScreenOn = false } }
 
     val progs = remember(s.playing, s.playingSource, g.sections, s.epg) { s.playing?.let { vm.programsFor(s.playingSource, it) }.orEmpty() }
@@ -177,7 +185,7 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
         if (guideOn) AllGuide(s, vm, g, st, now, t0, t1, big, if (s.playing != null) pip * 9 / 16 else 0.dp, if (s.playing != null) pip else 0.dp, ::window,
             onSelect = { r, c -> if (st.row == r && st.col == c) send(TvCmd.Act(TvAction.OK)) else st = st.copy(row = r, col = c) }, onBack = { send(TvCmd.Act(TvAction.BACK)) })
 
-        if (st.layer == TvLayer.INFO) s.playing?.let { ch ->
+        if (st.layer == TvLayer.INFO && st.digits.isEmpty()) s.playing?.let { ch ->
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xE60B0C10)).padding(horizontal = if (big) 40.dp else 16.dp, vertical = if (big) 20.dp else 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(ChannelNumbers.of(ch), color = AV.Amber, fontSize = if (big) 34.sp else 22.sp, fontWeight = FontWeight.Bold)
@@ -217,7 +225,7 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
             Text(st.digits, color = AV.Amber, fontSize = if (big) 52.sp else 34.sp, fontWeight = FontWeight.Bold)
             Text(vm.findNumber(st.digits.trimEnd('.'))?.let { plainName(it.second) } ?: "No channel yet", color = Color.White, fontSize = if (big) 18.sp else 14.sp, maxLines = 1)
         }
-        s.notice?.let { Text(it, color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.TopCenter).padding(24.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE60B0C10)).padding(horizontal = 18.dp, vertical = 10.dp)) }
+        s.notice?.let { Text(it, color = Color.White, fontSize = 16.sp, modifier = Modifier.align(if (guideOn) Alignment.BottomCenter else Alignment.TopCenter).padding(24.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE60B0C10)).padding(horizontal = 18.dp, vertical = 10.dp)) }
 
         if (panel) Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight().clickable { panel = false })
@@ -241,7 +249,7 @@ private fun AllGuide(
     window: (GuideRow) -> List<Program>, onSelect: (Int, Int) -> Unit, onBack: () -> Unit
 ) {
     val list = rememberLazyListState(); val h = rememberScrollState()
-    val nameW = if (big) 230.dp else 128.dp; val rowH = if (big) 60.dp else 52.dp
+    val nameW = if (big) 230.dp else 128.dp; val rowH = if (big) 60.dp else 46.dp
     val px = with(LocalDensity.current) { DP_MIN.dp.toPx() }
     val row = g.rows.getOrNull(st.row); val prog = row?.let { window(it).getOrNull(st.col) }
     LaunchedEffect(st.row, g.source) { if (g.rows.isNotEmpty()) list.animateScrollToItem((st.row - 2).coerceIn(0, g.rows.size - 1)) }
@@ -251,7 +259,7 @@ private fun AllGuide(
     // The top right corner is left clear: the picture is playing there.
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = if (big) 32.dp else 12.dp, end = if (big) 32.dp else 12.dp, top = if (big) 20.dp else 8.dp)) {
-            Column(Modifier.weight(1f).height(maxOf(pipH, if (big) 130.dp else 96.dp))) {
+            Column(Modifier.weight(1f).height(maxOf(pipH, if (big) 130.dp else 72.dp))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(row?.let { "${it.number}  ${plainName(it.ch)}" } ?: "TV Guide", color = AV.Amber, fontSize = if (big) 18.sp else 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(clock(now), color = Color.White, fontSize = if (big) 18.sp else 13.sp, modifier = Modifier.padding(end = 14.dp))
@@ -300,7 +308,7 @@ private fun AllGuide(
                                     .background(if (here) Color(0xFF3A2F14) else if (isNow) Color(0xFF232838) else Color(0xFF1A1D25)).border(if (here) 3.dp else 1.dp, if (here) AV.Amber else Color(0xFF2A2F3B), RoundedCornerShape(6.dp))
                                     .clickable { onSelect(i, c) }.padding(horizontal = 7.dp, vertical = 5.dp)) {
                                     Text(p.title, color = AV.Text, fontSize = if (big) 14.sp else 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(clock(p.start), color = AV.TextMuted, fontSize = if (big) 12.sp else 10.sp, maxLines = 1)
+                                    if (big) Text(clock(p.start), color = AV.TextMuted, fontSize = 12.sp, maxLines = 1)
                                 }
                             }
                             Box(Modifier.offset(x = x(now)).width(2.dp).fillMaxHeight().background(NOW_LINE))

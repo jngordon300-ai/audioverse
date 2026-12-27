@@ -1308,8 +1308,7 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(playError = msg, failover = HomeTv.ID.takeIf { homeOn() }) }
             return
         }
-        val code = error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
-        _ui.update { it.copy(playError = "Can't play this channel ($code)") }
+        _ui.update { it.copy(playError = "Can't play this channel: ${reasonOf(error)}.") }
     }
 
     fun step(dir: Int) {

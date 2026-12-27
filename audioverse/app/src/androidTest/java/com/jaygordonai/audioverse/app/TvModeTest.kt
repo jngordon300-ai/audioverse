@@ -49,7 +49,7 @@ class TvModeTest {
     private fun shot(name: String) {
         SystemClock.sleep(700)
         val b = ins.uiAutomation.takeScreenshot() ?: return
-        val w = 720; val o = ByteArrayOutputStream()
+        val w = if (b.width > b.height) 860 else 430; val o = ByteArrayOutputStream()
         Bitmap.createScaledBitmap(b.copy(Bitmap.Config.ARGB_8888, false), w, w * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 45, o)
         Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP).chunked(3500).forEachIndexed { i, c -> Log.i("AV_SHOT", "SHOT $name $i $c") }
     }
@@ -74,6 +74,23 @@ class TvModeTest {
     @Test fun remoteGuideNumbersLastAndPhoneLink() {
         listOf("android.permission.POST_NOTIFICATIONS", "android.permission.READ_MEDIA_AUDIO", "android.permission.NEARBY_WIFI_DEVICES").forEach { try { ins.uiAutomation.grantRuntimePermission(ctx.packageName, it) } catch (_: Exception) { } }
         TvMode.set(ctx, TvMode.Setting.ON)
+        shell("wm size 1920x1080"); shell("wm density 320")   // a 1080p TV, as an Onn reports it
+        try { tvMode() } finally { shell("wm size reset"); shell("wm density reset"); TvMode.set(ctx, TvMode.Setting.AUTO) }
+    }
+    private fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).use { java.io.FileInputStream(it.fileDescriptor).readBytes() }; SystemClock.sleep(400) }
+    /** Presses something on screen by its label. */
+    private fun tap(label: String) {
+        val end = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < end) {
+            var n = ins.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)?.firstOrNull()
+            while (n != null && !n.isClickable) n = n.parent
+            if (n?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true) { SystemClock.sleep(500); return }
+            SystemClock.sleep(200)
+        }
+        shot("failed"); throw AssertionError("Nothing to press called $label")
+    }
+
+    private fun tvMode() {
         val tone = ins.context.assets.open("tone_16_44k.mp3").use { it.readBytes() }
         val names = listOf("3.1" to "Harbor One", "3.2" to "Harbor Movies", "10.1" to "City News", "29.1" to "Sports Lane", "57" to "Music Box")
         val t = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US); val half = System.currentTimeMillis() / 1_800_000L * 1_800_000L
@@ -135,8 +152,19 @@ class TvModeTest {
         main { RemoteHub.setHosting(false) }; until("port closed") { !RemoteHub.ui.value.listening && try { java.net.Socket(host, port).close(); false } catch (e: Exception) { true } }
 
         // Leaving TV Mode gives the keys back to the app.
-        key(KeyEvent.KEYCODE_BACK); key(KeyEvent.KEYCODE_BACK); until("Back leaves TV Mode") { main { com.jaygordonai.audioverse.app.tv.TvInput.handler == null } }; shot("tv-tab")
-        main { vm.stop(); act.finish() }; web.close(); TvMode.set(ctx, TvMode.Setting.AUTO)
+        key(KeyEvent.KEYCODE_BACK); key(KeyEvent.KEYCODE_BACK); until("Back leaves TV Mode") { main { com.jaygordonai.audioverse.app.tv.TvInput.handler == null } }; shot("tv-tab-on-tv")
+        // The same app on a phone: the settings, then the phone as a remote (linked to this same device).
+        shell("wm size reset"); shell("wm density reset"); TvMode.set(ctx, TvMode.Setting.AUTO); SystemClock.sleep(1500); shot("tv-tab")
+        main { RemoteHub.setHosting(true) }; until("listening again") { RemoteHub.ui.value.listening }
+        tap("TV Mode"); tap("Pair a phone"); shot("settings")
+        val code = RemoteHub.ui.value.code!!; main { RemoteHub.pair(host, port, code) }
+        until("app pairs through its own screens' code") { RemoteHub.ui.value.linkedTo != null }
+        tap("Control a TV from this phone"); until("remote connects by itself") { RemoteHub.ui.value.linkedTo != null }
+        main { RemoteHub.publish(org.json.JSONObject().put("on", true).put("ch", "3.1  Harbor One").put("src", "Test channels").put("now", "Harbor One show 2").put("next", "2:15 PM  Harbor One show 3").put("play", true)) }
+        until("remote shows the programme") { RemoteHub.ui.value.tv?.now == "Harbor One show 2" }; shot("remote")
+        tap("Close"); until("closing the remote disconnects") { RemoteHub.ui.value.linkedTo == null }
+        main { RemoteHub.setHosting(false); RemoteHub.ui.value.phones.forEach { RemoteHub.forgetPhone(it.first) }; RemoteHub.ui.value.tvs.forEach { RemoteHub.forgetTv(it.first) } }
+        main { vm.stop(); act.finish() }; web.close()
         say("TV MODE GATE PASSED")
     }
 }

@@ -230,20 +230,22 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
 
         s.playing?.let { ch ->
             TvPlayer(vm, s.vlc, onFullscreen, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Column {
                     Text(ch.name, color = AV.Text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         s.playError ?: listOfNotNull(if (s.buffering) "Loading…" else ch.group, s.feed).joinToString(" · "),
                         color = if (s.playError != null) AV.Warn else AV.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 if (s.playError != null) SmallText("Try again") { vm.retry() }
-                SmallText("↩") { vm.playLast() }
+                SmallText("↩ Last") { vm.playLast() }
                 SmallText("◀ CH") { vm.step(-1) }
                 SmallText("CH ▶") { vm.step(1) }
                 SmallText("⛶") { onFullscreen(true) }
                 SmallText("✕") { vm.stop() }
+                }
             }
         }
 
