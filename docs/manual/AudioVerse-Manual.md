@@ -216,7 +216,7 @@ Full-screen TV for a remote control. On an Android TV, Google TV (Onn) or Fire T
 - Everything works with only the arrows, OK and Back. Guide, Info, Last and Play buttons work too if your remote has them.
 - Numbers: type 3.1, or 31 if your remote has no dot. 3 alone goes to the first channel starting 3. Wait two seconds or press OK. Channels with no number use their place in the list.
 - Moving around the guide never changes the channel or takes a tuner.
-- The guide shows your favorites first, then Home TV, Antenna · Tablo and your own lists. Press ▲ at the top row to pick one source. With all sources showing, each list is cut to 300 channels.
+- The guide shows your favorites first, then Home TV, Antenna · Tablo and your own lists. Press ▲ at the top row to pick one source, or to reach the settings. With all sources showing, each list is cut to 300 channels.
 - Add-ons and free lists appear only while they're the open list.
 - On a touch screen: swipe up or down for the channel, tap for the banner, tap a programme twice to watch.
 
@@ -224,7 +224,7 @@ Full-screen TV for a remote control. On an Android TV, Google TV (Onn) or Fire T
 
 Your phone can control AudioVerse on your TV while both are on the same home network.
 
-1. On the TV: TV Mode › Back › TV Mode, turn on Let a phone control this device, then choose Pair a phone.
+1. On the TV, in the guide: press ▲ at the top row, move to ⚙ TV Mode & phone remote and press OK. Turn on Let a phone control this device, then choose Pair a phone.
 2. On the phone: Video › TV › TV Mode › Control a TV. Pick the TV, or enter the address it shows, and type the 8-character code.
 3. The phone shows what's on and has arrows, numbers, Guide, Info, Last, favorites and volume.
 

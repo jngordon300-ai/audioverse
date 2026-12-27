@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -229,7 +230,9 @@ fun IptvScreen(vm: IptvViewModel, full: Boolean, onFullscreen: (Boolean) -> Unit
         }
 
         s.playing?.let { ch ->
-            TvPlayer(vm, s.vlc, onFullscreen, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black))
+            // On a wide, short screen (a TV, a phone on its side) the picture leaves room for the controls and list.
+            val tall = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.42f
+            TvPlayer(vm, s.vlc, onFullscreen, Modifier.align(Alignment.CenterHorizontally).heightIn(max = maxOf(tall, 180.dp)).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black))
             Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 Column {
                     Text(ch.name, color = AV.Text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

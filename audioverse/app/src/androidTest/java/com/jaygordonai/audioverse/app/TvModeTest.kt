@@ -129,6 +129,10 @@ class TvModeTest {
         repeat(10) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_CHANNEL_UP) }; until("ten fast CH+ settle on the right channel") { on() == "3.1" && heard() }
         // Guide over the picture, chips, Back one layer at a time.
         key(KeyEvent.KEYCODE_GUIDE); shot("guide-playing"); assertEquals("the guide doesn't change the channel", "3.1", on())
+        // Settings with arrows alone: up to the chips, left to the last one, OK.
+        key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT); SystemClock.sleep(500); shot("chips"); key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(600)
+        key(KeyEvent.KEYCODE_DPAD_DOWN); shot("settings-on-tv"); assertTrue("settings opened", ins.uiAutomation.rootInActiveWindow!!.findAccessibilityNodeInfosByText("Let a phone control this device").isNotEmpty())
+        key(KeyEvent.KEYCODE_BACK); SystemClock.sleep(500); assertEquals("3.1", on())
         key(KeyEvent.KEYCODE_BACK); assertEquals("3.1", on())
         key(KeyEvent.KEYCODE_BOOKMARK); until("favorite") { vm.ui.value.favorites.size == 1 }
 
@@ -156,7 +160,7 @@ class TvModeTest {
         // The same app on a phone: the settings, then the phone as a remote (linked to this same device).
         shell("wm size reset"); shell("wm density reset"); TvMode.set(ctx, TvMode.Setting.AUTO); SystemClock.sleep(1500); shot("tv-tab")
         main { RemoteHub.setHosting(true) }; until("listening again") { RemoteHub.ui.value.listening }
-        tap("TV Mode"); tap("Pair a phone"); shot("settings")
+        tap("Got it"); tap("TV Mode"); tap("Pair a phone"); shot("settings")
         val code = RemoteHub.ui.value.code!!; main { RemoteHub.pair(host, port, code) }
         until("app pairs through its own screens' code") { RemoteHub.ui.value.linkedTo != null }
         tap("Control a TV from this phone"); until("remote connects by itself") { RemoteHub.ui.value.linkedTo != null }

@@ -68,6 +68,8 @@ interface TvContext {
     /** Row of the channel that's on now, or 0. */
     val playingRow: Int
     val hasChips: Boolean
+    /** The settings chip is highlighted (only means something on row −1). */
+    val onSettings: Boolean get() = false
     fun cols(row: Int): Int
     /** The program on now in a row, or 0. */
     fun nowCol(row: Int): Int
@@ -86,6 +88,7 @@ sealed interface TvEffect {
     data object PlayPause : TvEffect
     data object Stop : TvEffect
     data object Exit : TvEffect
+    data object Settings : TvEffect
 }
 
 /**
@@ -93,7 +96,7 @@ sealed interface TvEffect {
  * Works with only arrows, OK and Back:
  *  Watching  ▲▼ channel · ◀ last channel · ▶ or OK info · Back leaves TV Mode
  *  Info      ▲▼ channel · ◀ last channel · ▶ favorite · OK guide · Back closes
- *  Guide     arrows move (never tune) · OK watches · CH± jumps a page · ▲ at the top reaches the sources · Back closes
+ *  Guide     arrows move (never tune) · OK watches · CH± jumps a page · ▲ at the top reaches the sources and settings · Back closes
  */
 object TvRules {
     const val PAGE = 6
@@ -134,7 +137,7 @@ object TvRules {
                 TvAction.CH_DOWN -> to(s, s.row.coerceAtLeast(0) + PAGE, c)
                 TvAction.LEFT -> if (s.row < 0) s to TvEffect.NextSource(-1) else s.copy(col = (s.col - 1).coerceAtLeast(0)) to null
                 TvAction.RIGHT -> if (s.row < 0) s to TvEffect.NextSource(1) else s.copy(col = (s.col + 1).coerceAtMost((c.cols(s.row) - 1).coerceAtLeast(0))) to null
-                TvAction.OK -> if (s.row in 0 until c.rows) s.copy(layer = TvLayer.INFO) to TvEffect.PlayRow(s.row) else to(s, 0, c)
+                TvAction.OK -> if (s.row < 0 && c.onSettings) s to TvEffect.Settings else if (s.row in 0 until c.rows) s.copy(layer = TvLayer.INFO) to TvEffect.PlayRow(s.row) else to(s, 0, c)
                 TvAction.FAVORITE -> s to (if (s.row in 0 until c.rows) TvEffect.Favorite(s.row) else null)
                 else -> if (c.playing) s.copy(layer = TvLayer.WATCH) to null else s to TvEffect.Exit
             }

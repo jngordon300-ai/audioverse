@@ -12,7 +12,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TvControlTest {
-    private class Ctx(override val playing: Boolean = true, override val rows: Int = 20, override val playingRow: Int = 4, override val hasChips: Boolean = true) : TvContext {
+    private class Ctx(override val playing: Boolean = true, override val rows: Int = 20, override val playingRow: Int = 4, override val hasChips: Boolean = true, override val onSettings: Boolean = false) : TvContext {
         override fun cols(row: Int) = if (row == 7) 0 else 5
         override fun nowCol(row: Int) = 1
     }
@@ -32,6 +32,9 @@ class TvControlTest {
         val (g, e) = press(TvState(), TvAction.OK, TvAction.OK)
         assertEquals(TvState(TvLayer.GUIDE, 4, 1), g); assertTrue(e.isEmpty())
         assertEquals(listOf(TvEffect.NextSource(1)), press(g.copy(row = 0), TvAction.UP, TvAction.RIGHT).second)
+        assertEquals(listOf(TvEffect.Settings), press(g.copy(row = 0), TvAction.UP, TvAction.OK, c = Ctx(onSettings = true)).second)
+        assertEquals("only from the top row", listOf(TvEffect.PlayRow(2)), press(g.copy(row = 2), TvAction.OK, c = Ctx(onSettings = true)).second)
+        assertEquals("reachable with no channels at all", listOf(TvEffect.Settings), press(TvState(TvLayer.GUIDE), TvAction.UP, TvAction.OK, c = Ctx(rows = 0, playingRow = 0, onSettings = true)).second)
     }
 
     @Test fun backClosesOneLayerAtATime() {

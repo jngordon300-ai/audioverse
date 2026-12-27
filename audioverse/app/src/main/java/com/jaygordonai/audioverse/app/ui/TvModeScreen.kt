@@ -91,6 +91,8 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
     var st by remember { mutableStateOf(TvState(layer = if (s.playing == null) TvLayer.GUIDE else TvLayer.INFO)) }
     var poke by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf(false) }
+    var gear by remember { mutableStateOf(false) }       // the settings chip, last in the row above the guide
+    var settings by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { vm.loadAllGuide(); while (true) { kotlinx.coroutines.delay(20_000); now = System.currentTimeMillis() } }
 
@@ -100,7 +102,8 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
         override val playing get() = s.playing != null
         override val rows get() = g.rows.size
         override val playingRow get() = g.rows.indexOfFirst { it.sourceId == s.playingSource && it.ch.index == s.playing?.index }.coerceAtLeast(0)
-        override val hasChips get() = g.sections.size > 1
+        override val hasChips get() = true
+        override val onSettings get() = gear
         override fun cols(row: Int) = g.rows.getOrNull(row)?.let { window(it).size } ?: 0
         override fun nowCol(row: Int) = g.rows.getOrNull(row)?.let { GuideData.nowIndex(window(it), now) }?.coerceAtLeast(0) ?: 0
     }
@@ -115,7 +118,12 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
             is TvEffect.PlayRow -> vm.guide.value.rows.getOrNull(e.row)?.let(vm::playGuide)
             is TvEffect.PlayNumber -> vm.tuneNumber(e.typed)
             is TvEffect.FindNumber -> ChannelNumbers.find(vm.guide.value.rows.mapIndexed { i, r -> r.ch.copy(index = i, number = r.number) }, e.typed)?.let { st = st.copy(row = it.index, col = ctxNow.nowCol(it.index)) }
-            is TvEffect.NextSource -> vm.nextGuideSource(e.dir)
+            is TvEffect.NextSource -> {
+                val ids = listOf<Long?>(null) + vm.guide.value.sections.map { it.id }; val n = ids.size + 1
+                val at = ((if (gear) n - 1 else ids.indexOf(vm.guide.value.source).coerceAtLeast(0)) + e.dir + n) % n
+                gear = at == n - 1; if (!gear) vm.setGuideSource(ids[at])
+            }
+            TvEffect.Settings -> settings = true
             is TvEffect.Favorite -> (if (e.row == null) sNow.playing else vm.guide.value.rows.getOrNull(e.row)?.ch)?.let(vm::toggleFavorite)
             TvEffect.Last -> vm.playLast()
             TvEffect.PlayPause -> vm.togglePlay()
@@ -158,6 +166,8 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
             .put("err", s.playError ?: "").put("play", s.isPlaying || s.vlc).put("num", st.digits).put("fav", fav))
     }
 
+    if (settings) TvModeDialog(onOpen = { settings = false }, onRemote = { settings = false; exit() }, onClose = { settings = false })
+
     val layer by rememberUpdatedState(st.layer); val panelNow by rememberUpdatedState(panel)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val big = maxWidth >= 840.dp
@@ -182,7 +192,7 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
                 }
             }) { TvPlayer(vm, s.vlc, {}, Modifier.fillMaxSize(), controls = false) }
 
-        if (guideOn) AllGuide(s, vm, g, st, now, t0, t1, big, if (s.playing != null) pip * 9 / 16 else 0.dp, if (s.playing != null) pip else 0.dp, ::window,
+        if (guideOn) AllGuide(s, vm, g, st, now, t0, t1, big, if (s.playing != null) pip * 9 / 16 else 0.dp, if (s.playing != null) pip else 0.dp, gear, { gear = true; settings = true }, ::window,
             onSelect = { r, c -> if (st.row == r && st.col == c) send(TvCmd.Act(TvAction.OK)) else st = st.copy(row = r, col = c) }, onBack = { send(TvCmd.Act(TvAction.BACK)) })
 
         if (st.layer == TvLayer.INFO && st.digits.isEmpty()) s.playing?.let { ch ->
@@ -245,7 +255,7 @@ internal fun TvModeScreen(s: IptvUi, vm: IptvViewModel, onExit: () -> Unit) {
 
 @Composable
 private fun AllGuide(
-    s: IptvUi, vm: IptvViewModel, g: GuideUi, st: TvState, now: Long, t0: Long, t1: Long, big: Boolean, pipH: Dp, pipW: Dp,
+    s: IptvUi, vm: IptvViewModel, g: GuideUi, st: TvState, now: Long, t0: Long, t1: Long, big: Boolean, pipH: Dp, pipW: Dp, gear: Boolean, onSettings: () -> Unit,
     window: (GuideRow) -> List<Program>, onSelect: (Int, Int) -> Unit, onBack: () -> Unit
 ) {
     val list = rememberLazyListState(); val h = rememberScrollState()
@@ -271,16 +281,19 @@ private fun AllGuide(
             }
             if (pipW > 0.dp) Spacer(Modifier.width(pipW))
         }
-        LazyRow(Modifier.fillMaxWidth().padding(horizontal = if (big) 32.dp else 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val chips = rememberLazyListState()
+        LaunchedEffect(gear, st.row < 0, g.source) { if (st.row < 0) chips.animateScrollToItem(if (gear) g.sections.size + 2 else (g.sections.indexOfFirst { it.id == g.source } + 1).coerceAtLeast(0)) }
+        LazyRow(Modifier.fillMaxWidth().padding(horizontal = if (big) 32.dp else 12.dp, vertical = 8.dp), state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             item { Pill("‹ Back", onBack) }
-            item { SourcePill("All sources", g.source == null, st.row < 0) { vm.setGuideSource(null) } }
-            items(g.sections, key = { it.id }) { x -> SourcePill(x.name, g.source == x.id, st.row < 0) { vm.setGuideSource(x.id) } }
+            item { SourcePill("All sources", g.source == null, st.row < 0 && !gear) { vm.setGuideSource(null) } }
+            items(g.sections, key = { it.id }) { x -> SourcePill(x.name, g.source == x.id, st.row < 0 && !gear) { vm.setGuideSource(x.id) } }
+            item { SourcePill("⚙ TV Mode & phone remote", false, false, outlined = st.row < 0 && gear, onClick = onSettings) }
             item { Pill("⟳ Reload") { vm.loadAllGuide(force = true) } }
             val say = (g.messages + listOfNotNull("Loading…".takeIf { g.loading }, "${g.hidden} more: pick a source to see them all".takeIf { g.hidden > 0 })).joinToString(" · ")
             if (say.isNotEmpty()) item { Text(say, color = Color(0xCCFFFFFF), fontSize = 12.sp) }
         }
         if (g.rows.isEmpty()) {
-            Text(if (g.loading) "Loading your channels…" else "No channels yet. Leave TV Mode (Back) and add a source: + Add, Antenna · Tablo, or Home TV.", color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(32.dp))
+            Text(if (g.loading) "Loading your channels…" else "No channels yet. Press Back to leave TV Mode and add a source: + Add, Antenna · Tablo, or Home TV.", color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(32.dp))
             return@Column
         }
         Column(Modifier.fillMaxSize().background(SHADE).padding(start = if (big) 32.dp else 0.dp)) {
@@ -325,8 +338,8 @@ private fun Pill(label: String, onClick: (() -> Unit)?) = Text(label, color = Co
     modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0x33FFFFFF)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 8.dp))
 
 @Composable
-private fun SourcePill(label: String, on: Boolean, focused: Boolean, onClick: () -> Unit) = Text(label, color = if (on) AV.OnAmber else AV.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-    modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) AV.Amber else AV.Surface).border(3.dp, if (on && focused) Color.White else Color.Transparent, RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
+private fun SourcePill(label: String, on: Boolean, focused: Boolean, outlined: Boolean = on && focused, onClick: () -> Unit) = Text(label, color = if (on) AV.OnAmber else AV.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+    modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) AV.Amber else AV.Surface).border(3.dp, if (outlined) Color.White else Color.Transparent, RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
 
 private val fmt = SimpleDateFormat("h:mm a", Locale.US)
 private fun clock(t: Long): String = fmt.format(Date(t))

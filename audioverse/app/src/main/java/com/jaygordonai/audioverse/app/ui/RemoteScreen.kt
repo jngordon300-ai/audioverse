@@ -139,7 +139,7 @@ internal fun RemoteScreen(onClose: () -> Unit) {
             val fresh = r.found.filter { f -> r.tvs.none { it.first == f.id } }
             Text(if (fresh.isEmpty()) (if (r.searching) "Looking for TVs on this network…" else "No other TVs found") else "Found on this network", color = AV.TextMuted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
             fresh.forEach { f -> TvRow(f.name, f.host, "Pair", { pairing = f.host to f.port }, null) }
-            Text("On the TV: AudioVerse › Video › TV › TV Mode, turn on Let a phone control this device, then Pair a phone.", color = AV.TextMuted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+            Text("On the TV, in the guide: press ▲ at the top row, move to ⚙ TV Mode & phone remote, OK. Turn on Let a phone control this device, then Pair a phone.", color = AV.TextMuted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = { manual = true }) { Text("Enter the TV's address instead", color = AV.Amber) }
         }
     }

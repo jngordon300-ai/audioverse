@@ -729,10 +729,6 @@ class IptvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setGuideSource(id: Long?) { _guide.update { it.copy(source = id) }; refreshRows() }
-    fun nextGuideSource(dir: Int) {
-        val all = listOf<Long?>(null) + _guide.value.sections.map { it.id }
-        setGuideSource(all[(all.indexOf(_guide.value.source).coerceAtLeast(0) + dir + all.size) % all.size])
-    }
     fun playGuide(r: GuideRow) = play(r.ch, r.sourceId, _guide.value.sections.firstOrNull { it.id == r.sourceId }?.channels)
 
     /** Listings for what's playing, from wherever they've been loaded. */
