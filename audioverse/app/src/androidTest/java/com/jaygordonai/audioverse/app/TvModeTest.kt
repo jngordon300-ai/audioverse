@@ -131,8 +131,13 @@ class TvModeTest {
         key(KeyEvent.KEYCODE_GUIDE); shot("guide-playing"); assertEquals("the guide doesn't change the channel", "3.1", on())
         // Settings with arrows alone: up to the chips, left to the last one, OK.
         key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT); SystemClock.sleep(500); shot("chips"); key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(600)
-        key(KeyEvent.KEYCODE_DPAD_DOWN); shot("settings-on-tv"); assertTrue("settings opened", ins.uiAutomation.rootInActiveWindow!!.findAccessibilityNodeInfosByText("Let a phone control this device").isNotEmpty())
-        key(KeyEvent.KEYCODE_BACK); SystemClock.sleep(500); assertEquals("3.1", on())
+        fun step(k: Int) { key(k); SystemClock.sleep(250) }
+        repeat(4) { step(KeyEvent.KEYCODE_DPAD_DOWN) }; step(KeyEvent.KEYCODE_DPAD_CENTER)
+        until("arrows alone turn the phone link on") { RemoteHub.ui.value.listening }; SystemClock.sleep(500)
+        step(KeyEvent.KEYCODE_DPAD_DOWN); step(KeyEvent.KEYCODE_DPAD_CENTER)
+        until("and show a pairing code") { RemoteHub.ui.value.code != null }; shot("settings-on-tv")
+        key(KeyEvent.KEYCODE_BACK); until("closing settings hides the code") { RemoteHub.ui.value.code == null }; assertEquals("3.1", on())
+        main { RemoteHub.setHosting(false) }; until("off again") { !RemoteHub.ui.value.listening }
         key(KeyEvent.KEYCODE_BACK); assertEquals("3.1", on())
         key(KeyEvent.KEYCODE_BOOKMARK); until("favorite") { vm.ui.value.favorites.size == 1 }
 
