@@ -45,21 +45,25 @@ class MatchesTest {
         Bitmap.createScaledBitmap(b.copy(Bitmap.Config.ARGB_8888, false), w, w * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 45, o)
         Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP).chunked(3500).forEachIndexed { i, c -> Log.i("AV_SHOT", "SHOT $name $i $c") }
     }
+    private fun said(n: AccessibilityNodeInfo) = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())
     private fun find(n: AccessibilityNodeInfo, label: String, exact: Boolean): AccessibilityNodeInfo? {
-        n.text?.toString()?.let { if (if (exact) it == label else it.startsWith(label)) return n }
+        if (n.isVisibleToUser && said(n).any { if (exact) it == label else it.startsWith(label) }) return n
         for (i in 0 until n.childCount) n.getChild(i)?.let { c -> find(c, label, exact)?.let { return it } }
         return null
     }
+    private fun dump(n: AccessibilityNodeInfo, o: StringBuilder = StringBuilder()): StringBuilder { said(n).forEach { o.append(it.take(40)).append(" | ") }; for (i in 0 until n.childCount) n.getChild(i)?.let { dump(it, o) }; return o }
+    private fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).use { java.io.FileInputStream(it.fileDescriptor).readBytes() } }
     private fun seen(label: String) = ins.uiAutomation.rootInActiveWindow?.let { find(it, label, false) } != null
+    /** A real touch on what's on screen, scrolling down to it if needed. */
     private fun tap(label: String, exact: Boolean = false) {
-        val end = SystemClock.uptimeMillis() + 10_000
+        val end = SystemClock.uptimeMillis() + 15_000; var tries = 0; val d = ctx.resources.displayMetrics
         while (SystemClock.uptimeMillis() < end) {
-            var n = ins.uiAutomation.rootInActiveWindow?.let { find(it, label, exact) }
-            while (n != null && !n.isClickable) n = n.parent
-            if (n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) { SystemClock.sleep(500); return }
-            SystemClock.sleep(200)
+            val b = android.graphics.Rect(); ins.uiAutomation.rootInActiveWindow?.let { find(it, label, exact) }?.getBoundsInScreen(b)
+            if (b.height() > 8 && b.centerY() < d.heightPixels - 40) { shell("input tap ${b.centerX()} ${b.centerY()}"); SystemClock.sleep(700); return }
+            if (++tries % 4 == 0) { val x = d.widthPixels / 2; shell("input swipe $x ${d.heightPixels * 7 / 10} $x ${d.heightPixels * 4 / 10} 300") }
+            SystemClock.sleep(300)
         }
-        shot("m-failed"); throw AssertionError("Nothing to press called $label [${state()}]")
+        shot("m-failed"); throw AssertionError("Nothing to press called $label [${state()}] on screen: ${ins.uiAutomation.rootInActiveWindow?.let { dump(it).take(900) }}")
     }
 
     @Test fun reviewLinkPlayBookmarkResume() {
