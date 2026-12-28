@@ -58,8 +58,8 @@ class MatchesTest {
     private fun tap(label: String, exact: Boolean = false) {
         val end = SystemClock.uptimeMillis() + 15_000; var tries = 0; val d = ctx.resources.displayMetrics
         while (SystemClock.uptimeMillis() < end) {
-            val b = android.graphics.Rect(); ins.uiAutomation.rootInActiveWindow?.let { find(it, label, exact) }?.getBoundsInScreen(b)
-            if (b.height() > 8 && b.centerY() < d.heightPixels - 40) { shell("input tap ${b.centerX()} ${b.centerY()}"); SystemClock.sleep(700); return }
+            val b = android.graphics.Rect(); val all = android.graphics.Rect(); ins.uiAutomation.rootInActiveWindow?.let { r -> r.getBoundsInScreen(all); find(r, label, exact)?.getBoundsInScreen(b) }
+            if (b.height() > 8 && b.centerY() in 1 until all.bottom) { shell("input tap ${b.centerX()} ${b.centerY()}"); SystemClock.sleep(700); return }
             if (++tries % 4 == 0) { val x = d.widthPixels / 2; shell("input swipe $x ${d.heightPixels * 7 / 10} $x ${d.heightPixels * 4 / 10} 300") }
             SystemClock.sleep(300)
         }
