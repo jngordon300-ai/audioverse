@@ -72,7 +72,8 @@ class MatchesTest {
         val act = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         try {
             val video = main { ViewModelProvider(act)[VideoEditorViewModel::class.java] }; val ring = main { ViewModelProvider(act)[RingsideViewModel::class.java] }
-            fun at() = main { video.player.currentPosition }; fun mine() = ring.ui.value.user.files
+            fun at() = main { video.player.currentPosition }
+            fun mine() = ring.ui.value.user.files
             state = { "open=${ring.ui.value.open} library=${ring.ui.value.library.size} files=${mine().values} at=${at()} playing=${main { video.player.isPlaying }} msg=${video.ui.value.message}" }
             until("catalog opens") { ring.ui.value.catalog.people.size == 3 }
             tap("Video", exact = true); SystemClock.sleep(1000); if (seen("Got it")) tap("Got it")
