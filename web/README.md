@@ -63,5 +63,5 @@
 
 ## v0.24.0 Ringside
 - **Ringside** tab: a private research archive (People, Footage, Shortlist). It opens empty: import your own `ringside.json`; it's checked, previewed and kept in this browser only. Undo last import, export with your notes.
-- The catalog is never bundled in this page or committed to this repository. Source is in `ringside.js`; `AudioVerse.html` and `public/` are not rebuilt until the Chair approves a release.
+- The catalog is never bundled in this page or committed to this repository. Source is in `ringside.js`; `AudioVerse.html` and `public/` were rebuilt with v0.26.0, approved by the Chair on Dec 27, 2026.
 - Links open in a new tab; nothing downloads. Files linked in the Android app show by name but play there.
