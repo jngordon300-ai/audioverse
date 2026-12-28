@@ -54,17 +54,19 @@ class MatchesTest {
     private fun dump(n: AccessibilityNodeInfo, o: StringBuilder = StringBuilder()): StringBuilder { said(n).forEach { o.append(it.take(40)).append(" | ") }; for (i in 0 until n.childCount) n.getChild(i)?.let { dump(it, o) }; return o }
     private fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).use { java.io.FileInputStream(it.fileDescriptor).readBytes() } }
     private fun scroll(from: Int, to: Int) { val d = ctx.resources.displayMetrics; val x = d.widthPixels / 2; shell("input swipe $x ${d.heightPixels * from / 10} $x ${d.heightPixels * to / 10} 300"); SystemClock.sleep(600) }
-    private fun seen(label: String) = ins.uiAutomation.rootInActiveWindow?.let { find(it, label, false) } != null
+    /** What's on screen now: the cached copy can be behind. */
+    private fun root(): AccessibilityNodeInfo? { if (android.os.Build.VERSION.SDK_INT >= 34) ins.uiAutomation.clearCache(); return ins.uiAutomation.rootInActiveWindow }
+    private fun seen(label: String) = root()?.let { find(it, label, false) } != null
     /** A real touch on what's on screen, scrolling down to it if needed. */
     private fun tap(label: String, exact: Boolean = false) {
         val end = SystemClock.uptimeMillis() + 15_000; var tries = 0; val d = ctx.resources.displayMetrics
         while (SystemClock.uptimeMillis() < end) {
-            val b = android.graphics.Rect(); val all = android.graphics.Rect(); ins.uiAutomation.rootInActiveWindow?.let { r -> r.getBoundsInScreen(all); find(r, label, exact)?.getBoundsInScreen(b) }
+            val b = android.graphics.Rect(); val all = android.graphics.Rect(); root()?.let { r -> r.getBoundsInScreen(all); find(r, label, exact)?.getBoundsInScreen(b) }
             if (b.height() > 8 && b.centerY() in 1 until all.bottom) { shell("input tap ${b.centerX()} ${b.centerY()}"); SystemClock.sleep(700); return }
             if (++tries % 4 == 0) { val x = d.widthPixels / 2; shell("input swipe $x ${d.heightPixels * 7 / 10} $x ${d.heightPixels * 4 / 10} 300") }
             SystemClock.sleep(300)
         }
-        shot("m-failed"); throw AssertionError("Nothing to press called $label [${state()}] on screen: ${ins.uiAutomation.rootInActiveWindow?.let { dump(it).take(900) }}")
+        shot("m-failed"); throw AssertionError("Nothing to press called $label [${state()}] on screen: ${root()?.let { dump(it).take(900) }}")
     }
 
     @Test fun reviewLinkPlayBookmarkResume() {
