@@ -53,6 +53,7 @@ class MatchesTest {
     }
     private fun dump(n: AccessibilityNodeInfo, o: StringBuilder = StringBuilder()): StringBuilder { said(n).forEach { o.append(it.take(40)).append(" | ") }; for (i in 0 until n.childCount) n.getChild(i)?.let { dump(it, o) }; return o }
     private fun shell(c: String) { ins.uiAutomation.executeShellCommand(c).use { java.io.FileInputStream(it.fileDescriptor).readBytes() } }
+    private fun scroll(from: Int, to: Int) { val d = ctx.resources.displayMetrics; val x = d.widthPixels / 2; shell("input swipe $x ${d.heightPixels * from / 10} $x ${d.heightPixels * to / 10} 300"); SystemClock.sleep(600) }
     private fun seen(label: String) = ins.uiAutomation.rootInActiveWindow?.let { find(it, label, false) } != null
     /** A real touch on what's on screen, scrolling down to it if needed. */
     private fun tap(label: String, exact: Boolean = false) {
@@ -100,7 +101,7 @@ class MatchesTest {
             main { video.seekTo(55_000) }; until("watched to the end") { WatchResume.get(ctx, v.toString())?.done == true }
             tap("Ringside ›"); until("says so") { seen("✓ Watched") }
             // The file moves to another drive: same name, new address.
-            library("content://moved/9", "Other drive"); until("links and bookmarks follow the file") { seen("Other drive") && seen("▶ 0:2") }
+            library("content://moved/9", "Other drive"); until("links and bookmarks follow the file") { seen("From") && seen("Other drive") }; scroll(7, 3); until("its bookmark too") { seen("▶ 0:2") }; shot("m-moved"); scroll(3, 8)
             // Back goes the way you came.
             tap("Ana Moné", exact = true); until("the person's page lists both") { seen("Matches you have (2)") }; shot("m-person")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); until("Back returns to the match") { ring.ui.value.open?.startsWith("F:") == true }

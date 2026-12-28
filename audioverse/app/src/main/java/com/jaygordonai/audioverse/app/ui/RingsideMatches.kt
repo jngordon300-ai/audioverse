@@ -162,8 +162,7 @@ internal fun MatchDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, m: R
     val places by WatchResume.all.collectAsStateWithLifecycle()
     var addPeople by remember { mutableStateOf(false) }; var addMark by remember { mutableStateOf(false) }; var naming by remember { mutableStateOf<RsMark?>(null) }; var addLead by remember { mutableStateOf(false) }
     DetailFrame(RS_FILE + m.key, p.title, vm::back) {
-        Fact("Date in the file name", p.date); Fact("Channel", p.channel); Fact("File", m.name)
-        Head("Watch")
+        listOf(p.date, p.channel).filter { it.isNotBlank() }.joinToString(" · ").let { if (it.isNotEmpty()) Text(it, color = AV.TextMuted, fontSize = 13.sp) }
         val place = placeOf(m, places); val at = m.start(places); val copies = m.item?.copies.orEmpty()
         if (copies.isEmpty()) Text("This file isn't connected right now. Plug in its drive or sign in to your server. Your links and bookmarks stay either way.", color = AV.TextMuted, fontSize = 13.sp)
         else {
@@ -180,7 +179,7 @@ internal fun MatchDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, m: R
         val own = r.user.files[m.key]?.people.orEmpty()
         m.people.forEach { id ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.open(id) }, modifier = Modifier.weight(1f).tvFocus()) { Text(who(id), color = AV.Amber) }
+                TextButton(onClick = { vm.open(id) }, modifier = Modifier.weight(1f).tvFocus()) { Text(who(id), color = AV.Amber, modifier = Modifier.fillMaxWidth()) }
                 if (id in own) XText { vm.unlinkPerson(m.name, id) } else Text("from the video lead", color = AV.TextMuted, fontSize = 12.sp)
             }
         }
@@ -213,6 +212,8 @@ internal fun MatchDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, m: R
             }
         }
         if (r.catalog.videos.isNotEmpty()) TextButton(onClick = { addLead = true }, modifier = Modifier.tvFocus()) { Text("+ Link a video lead", color = AV.Amber) }
+        Head("File")
+        Text(m.name, color = AV.TextMuted, fontSize = 12.sp)
         if (addLead) {
             var q by remember { mutableStateOf("") }
             ListDialog("Which lead is this file?", "", q, { q = it }, { addLead = false }, Ringside.videos(r.catalog, r.user, RsFilter(query = q), false).filter { it.id !in m.leads }.take(80), { it.id }) { v -> PickRow(v.name, listOf(v.show, v.date).filter { it.isNotBlank() }.joinToString(" · ")) { link(v.id); addLead = false } }
