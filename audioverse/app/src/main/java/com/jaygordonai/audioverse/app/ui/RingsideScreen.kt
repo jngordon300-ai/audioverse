@@ -222,7 +222,7 @@ private fun RsRow(id: String, title: String, sub: String, on: Boolean, onMark: S
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier.weight(1f).tvFocus().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp)) {
             Text(title, color = AV.Text, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("$id · $sub", color = AV.TextMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (sub.isBlank()) id else "$id · $sub", color = AV.TextMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text(if (on) onMark else offMark, color = AV.Amber, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.tvFocus().clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = if (on) "Remove" else "Add", onClick = onToggle).padding(horizontal = 14.dp, vertical = 8.dp))

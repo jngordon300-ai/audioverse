@@ -19,7 +19,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-enum class RsTab(val label: String) { PEOPLE("People"), FOOTAGE("Footage"), SHORTLIST("Shortlist"), MATCHES("Matches") }
+enum class RsTab(val label: String) { PEOPLE("People"), MATCHES("Matches"), FOOTAGE("Footage"), SHORTLIST("Shortlist") }
 
 data class RingsideUi(
     val loading: Boolean = true,
