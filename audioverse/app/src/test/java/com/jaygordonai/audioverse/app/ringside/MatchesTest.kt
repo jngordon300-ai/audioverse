@@ -123,6 +123,7 @@ class MatchesTest {
         val mine = RsMatches.notIn(RsMatches.link(RsUser(), "x.mp4", "P3"), "x.mp4", "P1")
         val i = RsImport.Catalog(cat, full); val (_, u) = Ringside.apply(i, cat, mine)
         assertEquals("your No beats an imported Yes", setOf("P3"), u.files["x"]!!.people); assertEquals(setOf("P1", "P2"), u.files["x"]!!.not); assertEquals(1, u.files["x"]!!.marks.size)
+        val d = Ringside.preview(i, cat, mine); assertEquals("the preview says what comes", listOf(1, 1), listOf(d.files, d.names)); assertEquals(0, Ringside.preview(i, cat, u).files)
         val later = RsMatches.mark(u, "x.mp4", RsMark(60_000, "mine"))
         val back = Ringside.undo(Ringside.undoCopy(cat, mine, u), later)!!.second
         assertEquals(mapOf("x" to RsFile("x.mp4", setOf("P3"), setOf("P1"), listOf(RsMark(60_000, "mine")))), back.files); assertTrue(back.aka.isEmpty() && back.favorites.isEmpty())

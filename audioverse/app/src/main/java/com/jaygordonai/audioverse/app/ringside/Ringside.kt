@@ -87,7 +87,7 @@ sealed class RsImport {
     class Selections(val selected: Set<String>, val total: Int) : RsImport()
 }
 
-data class RsDiff(val newPeople: Int, val changedPeople: Int, val newVideos: Int, val changedVideos: Int, val shortlistAdds: Int, val notesKept: Int)
+data class RsDiff(val newPeople: Int, val changedPeople: Int, val newVideos: Int, val changedVideos: Int, val shortlistAdds: Int, val notesKept: Int, val files: Int = 0, val names: Int = 0)
 
 object Ringside {
     const val MAX_BYTES = 5 * 1024 * 1024
@@ -252,7 +252,7 @@ object Ringside {
         }
         val p = count(c.people, nc.people, { it.id }, { it.raw }); val v = count(c.videos, nc.videos, { it.id }, { it.raw })
         val kept = (i as? RsImport.Catalog)?.user?.notes?.count { (k, n) -> u.notes[k] != null && u.notes[k] != n } ?: 0
-        return RsDiff(p.first, p.second, v.first, v.second, (nu.shortlist - u.shortlist).size, kept)
+        return RsDiff(p.first, p.second, v.first, v.second, (nu.shortlist - u.shortlist).size, kept, nu.files.count { (k, f) -> u.files[k] != f }, nu.aka.values.sumOf { it.size } - u.aka.values.sumOf { it.size })
     }
 
     /** Key order doesn't count as a change. */

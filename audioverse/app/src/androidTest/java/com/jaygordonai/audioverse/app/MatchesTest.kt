@@ -12,9 +12,11 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.jaygordonai.audioverse.app.player.Screen
 import com.jaygordonai.audioverse.app.ringside.RingsideViewModel
 import com.jaygordonai.audioverse.app.ringside.RsSource
 import com.jaygordonai.audioverse.app.tv.TvMode
+import com.jaygordonai.audioverse.app.ui.TabCards
 import com.jaygordonai.audioverse.app.video.VideoEditorViewModel
 import com.jaygordonai.audioverse.app.video.WatchResume
 import org.junit.Assert.assertEquals
@@ -62,7 +64,7 @@ class MatchesTest {
 
     @Test fun reviewLinkPlayBookmarkResume() {
         listOf("android.permission.POST_NOTIFICATIONS", "android.permission.READ_MEDIA_AUDIO", "android.permission.NEARBY_WIFI_DEVICES").forEach { try { ins.uiAutomation.grantRuntimePermission(ctx.packageName, it) } catch (_: Exception) { } }
-        TvMode.set(ctx, TvMode.Setting.OFF)
+        TvMode.set(ctx, TvMode.Setting.OFF); Screen.entries.forEach { TabCards.markSeen(ctx, it) }   // no first-time cards in the way
         val file = File(ctx.filesDir, "ringside/ringside.json").apply { parentFile!!.mkdirs(); delete() }
         file.writeText("""{"version":"1","people":[{"id":"P1","name":"Ana Moné","alias":""},{"id":"P2","name":"Bea Stone","alias":""},{"id":"P3","name":"Ivy","alias":""}],
             "videos":[{"id":"V1","name":"Ana Mone vs Bea Stone","date":"Date unresolved","show":"Test Show","type":"Full match","platform":"YouTube","url":"https://www.youtube.com/watch?v=AAAAAAAAAAA","min":1}]}""")
@@ -76,7 +78,7 @@ class MatchesTest {
             fun mine() = ring.ui.value.user.files
             state = { "open=${ring.ui.value.open} library=${ring.ui.value.library.size} files=${mine().values} at=${at()} playing=${main { video.player.isPlaying }} msg=${video.ui.value.message}" }
             until("catalog opens") { ring.ui.value.catalog.people.size == 3 }
-            tap("Video", exact = true); SystemClock.sleep(1000); if (seen("Got it")) tap("Got it")
+            tap("Video", exact = true); SystemClock.sleep(1000)
             tap("Ringside", exact = true); SystemClock.sleep(500)
             fun library(uri: String, where: String) = main { ring.setLibrary(listOf(RsSource(uri, name, where), RsSource("content://x/2", "2023-02-02 - Ivy vs Ana Moné [Clips].mp4", "Test drive"), RsSource("content://x/3", "2022-02-02 - Somebody vs Nobody [Bea Stone].mp4", "Test drive"))) }
             library(v.toString(), "Test drive"); until("names are found; nothing is linked") { ring.ui.value.hits.size == 2 && mine().isEmpty() }
@@ -101,6 +103,6 @@ class MatchesTest {
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); until("then to the list") { ring.ui.value.open == null }
             assertEquals(2, mine().size); until("all of it is on disk") { file.readText().let { "\"ms\"" in it && "content://" !in it } }
             Log.i("AV_GATE", "MATCHES GATE PASSED")
-        } finally { main { act.finish() }; ctx.contentResolver.delete(v, null, null); file.delete(); TvMode.set(ctx, TvMode.Setting.AUTO) }
+        } finally { main { act.finish() }; ctx.contentResolver.delete(v, null, null); file.delete(); TvMode.set(ctx, TvMode.Setting.AUTO); ctx.getSharedPreferences("audioverse_tab_cards", 0).edit().clear().commit() }
     }
 }

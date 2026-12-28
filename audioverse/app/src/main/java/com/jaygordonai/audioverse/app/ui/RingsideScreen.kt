@@ -407,6 +407,8 @@ private fun ImportDialog(r: RingsideUi, vm: RingsideViewModel) {
                         Text("People: ${d.newPeople} new, ${d.changedPeople} updated", fontSize = 13.sp)
                         Text("Videos: ${d.newVideos} new, ${d.changedVideos} updated", fontSize = 13.sp)
                         if (d.shortlistAdds > 0) Text("Shortlist: ${d.shortlistAdds} added", fontSize = 13.sp)
+                        if (d.files > 0) Text("Your matches: links or bookmarks added to ${d.files}", fontSize = 13.sp)
+                        if (d.names > 0) Text("Other ring names: ${d.names} added", fontSize = 13.sp)
                         if (d.notesKept > 0) Text("${d.notesKept} notes differ; yours are kept", fontSize = 13.sp)
                     }
                     is RsImport.Selections -> Text("Footage export: ${i.selected.size} of ${i.total} selected, ${d.shortlistAdds} new for your shortlist")

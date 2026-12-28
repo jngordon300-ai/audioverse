@@ -59,6 +59,9 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
     private val main = AtomicFile(File(dir, "ringside.json"))
     private val before = AtomicFile(File(dir, "before_import.json"))
     private val lock = Mutex()
+    // Above init on purpose: loading can finish while this object is still being set up.
+    private var sources: List<RsSource> = emptyList()
+    private var matching: Job? = null
 
     init {
         viewModelScope.launch {
@@ -141,9 +144,6 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- your matches ----------------
-
-    private var sources: List<RsSource> = emptyList()
-    private var matching: Job? = null
 
     /** The videos this device can see now: picked folders and the home server. Only their names are looked at. */
     fun setLibrary(files: List<RsSource>) { if (files != sources) { sources = files; rematch() } }
