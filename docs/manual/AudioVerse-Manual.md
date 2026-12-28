@@ -1,6 +1,6 @@
 ---
 title: AudioVerse Manual
-version: 0.25.0-alpha
+version: 0.26.0-alpha
 date: 2026-12-27
 ---
 
@@ -11,6 +11,15 @@ AudioVerse is one app for your music, world radio, live TV, video, a two-deck DJ
 Every tab has a quick card of its own: it appears the first time you open the tab after an update, and you can bring it back any time by tapping the tab you're already on at the bottom of the screen.
 
 ## What's new
+
+### 0.26.0
+
+- Ringside › Matches: connect the videos you already have to the people in your catalog. AudioVerse suggests names it finds in your file names; you confirm each one.
+- Each person's page lists the matches you have, with Play all.
+- Add other ring names to a person, and matches filed under those names are found too.
+- Bookmarks: tap + Bookmark while a match plays, name it, and jump back to it any time.
+- Resume shows on every match, along with Watched. AudioVerse now remembers the last 1,000 videos and forgets the oldest first; before, it could forget one you had just watched.
+- Links and bookmarks follow a file by its name, so moving it to another drive or the home server keeps them.
 
 ### 0.25.0
 
@@ -178,7 +187,21 @@ A research archive of wrestlers and match leads. It opens empty: the catalog is 
 1. Tap Video › Ringside › Import ringside.json and pick your file. You see what will change before anything is saved.
 2. People: search by name, alias or ID. Accents and capitals don't matter. Open a person for their source and for YouTube, Dailymotion and Rumble searches.
 3. Footage: match leads with show, date as listed, coverage and an estimated size. Tap + to shortlist.
-4. In a match, tap + My file to link a video from your folders or home server, and Confirm who's in it to connect people.
+4. In a video lead, tap + My file to link a video from your folders or home server, and Confirm who's in it to connect people.
+
+**Matches: your own videos**
+
+1. Add your wrestling folder in Watch, or connect your home server in Library.
+2. Tap Ringside › Matches › To review. It lists everyone named in your file names. Open a person, check the ticks, and tap Link.
+3. Open a match to play it, resume it, see who's in it, or add someone.
+4. While it plays, tap + Bookmark. Tap a bookmark to jump to it. Ringside › takes you back to the match.
+5. On a person's page, + Another ring name finds matches filed under a different name.
+
+- A name is only ever a suggestion. A one-word name says "check", because it may be someone else. The channel in brackets at the end of a download is ignored.
+- Not in it takes a match off that person's list for good. You can still add them by hand.
+- Links and bookmarks are kept by file name. Rename a file and they stay with the old name.
+- AudioVerse never moves, renames or copies your videos.
+- To carry your links and bookmarks to another device, export the complete database there and import it. Resume points stay on each device.
 
 - Links open outside AudioVerse. Ringside never downloads anything.
 - Importing again updates the catalog and keeps your favorites, shortlist, notes and links. Undo last import takes back what the import brought and keeps anything you added since.

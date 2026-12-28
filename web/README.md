@@ -46,6 +46,11 @@
 - Private addresses only (8181 has no password). The hosted https site can't reach it (mixed content) — use AudioVerse.html opened on the Mac.
 - Antenna channels are MPEG-2 + AC-3, which browsers can't decode: listed with the guide, played via Home TV or the Android app. Tablo streaming channels (H.264/AAC) play here.
 
+## v0.26.0 Ringside matches
+- Ringside › **Matches** connects videos in your folders to people in the catalog. Names in file names are suggestions you confirm; one-word names need checking and the channel in brackets is ignored.
+- Bookmarks and resume in Watch, on each match page and in search. Links and bookmarks are kept by file name, so they survive a move and travel in the complete export (no addresses, no logins). Positions stay in this browser: the last 1,000, oldest dropped first.
+- Logic is in `matches.js` (same rules as `Matches.kt`), built in ahead of `ringside.js`.
+
 ## v0.25.0 TV
 - Type a channel number, Last (L), Info banner (I), Try again, and drops reconnect twice. The banner and number show in full screen, and changing channel no longer leaves full screen.
 - Only the channel you stop on opens a stream or takes a Home TV tuner; a tuner that opens late is closed.

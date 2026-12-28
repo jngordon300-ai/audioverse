@@ -129,17 +129,16 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- Open ----------------
-    fun open(uri: Uri, titleHint: String? = null) {
+    /** [startMs] plays from an exact place (0 = the beginning); null continues where the video was left. */
+    fun open(uri: Uri, titleHint: String? = null, startMs: Long? = null) {
         val remote = uri.scheme == com.jaygordonai.audioverse.app.server.HomeServer.SCHEME
         // Keep read access across restarts so a saved cut list can reopen its video.
         saveResume()
         if (!remote && uri.scheme == "content") try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-        resumePending = resumePrefs.getLong(uri.toString().take(500), 0L).takeIf { it > 0 }
+        resumePending = if (startMs != null) null else WatchResume.get(ctx, uri.toString())?.pos?.takeIf { it > 0 }
         val title = titleHint ?: if (remote) "Home server video" else displayName(uri)
         // Cut lists are keyed by the stable link (jellyfin://video/<id>), never by a stream URL.
         val saved = CutListStore.load(ctx, uri.toString())
-        player.setMediaItem(MediaItem.fromUri(com.jaygordonai.audioverse.app.server.HomeServer.resolve(uri)))
-        player.prepare()
         _ui.update {
             VideoUi(
                 uri = uri, title = title, playlists = it.playlists,
@@ -148,6 +147,9 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
                 message = saved?.let { s -> "Restored ${s.second.size} saved segment(s)" }
             )
         }
+        // After the screen state, so the old video's place can't be overwritten with the new one's position.
+        player.setMediaItem(MediaItem.fromUri(com.jaygordonai.audioverse.app.server.HomeServer.resolve(uri)), startMs ?: C.TIME_UNSET)
+        player.prepare()
     }
 
     private fun displayName(uri: Uri): String = try {
@@ -156,22 +158,17 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     } catch (_: Exception) { null } ?: "video.mp4"
 
-    val baseName: String get() = _ui.value.title.substringBeforeLast('.')
+    /** The title without its extension. Server titles have none, so a dot inside one ("A vs. B") stays. */
+    val baseName: String get() = _ui.value.title.replace(Regex("\\.(?=[0-9]*[A-Za-z])[A-Za-z0-9]{2,4}$"), "")
 
     // ---------------- Watch Pro ----------------
     private var tick = 0
     private var resumePending: Long? = null
-    private val resumePrefs by lazy { ctx.getSharedPreferences("watch_resume", android.content.Context.MODE_PRIVATE) }
 
-    /** Remembers where each video was left (last 100 videos), so reopening it continues from there. */
+    /** Remembers where each video was left, so reopening it continues from there. */
     private fun saveResume() {
         val u = _ui.value.uri ?: return
-        val pos = player.currentPosition; val dur = player.duration
-        val key = u.toString().take(500)
-        val e = resumePrefs.edit()
-        if (dur != C.TIME_UNSET && dur > 0 && pos > dur - 10_000) e.remove(key) else if (pos > 5_000) e.putLong(key, pos)
-        e.apply()
-        if (resumePrefs.all.size > 100) resumePrefs.edit().apply { resumePrefs.all.keys.take(resumePrefs.all.size - 100).forEach { remove(it) } }.apply()
+        WatchResume.save(ctx, u.toString(), player.currentPosition, player.duration.takeIf { it != C.TIME_UNSET } ?: 0)
     }
 
     fun setSpeed(speed: Float) {
@@ -360,15 +357,15 @@ class VideoEditorViewModel(app: Application) : AndroidViewModel(app) {
     fun deletePlaylist(id: Long) = editPlaylists { VideoPlaylistOps.delete(it, id) }
 
     /** Plays a list of videos in order; each one opens like a normal video (cut lists still work). */
-    fun playQueue(items: List<VideoEntry>, index: Int) {
+    fun playQueue(items: List<VideoEntry>, index: Int, startMs: Long? = null) {
         if (index !in items.indices) return
         _ui.update { it.copy(queue = items, queueIndex = index) }
-        openQueued(items[index])
+        openQueued(items[index], startMs)
     }
 
-    private fun openQueued(e: VideoEntry) {
+    private fun openQueued(e: VideoEntry, startMs: Long? = null) {
         val q = _ui.value.queue; val i = _ui.value.queueIndex
-        open(Uri.parse(e.uri), e.name)
+        open(Uri.parse(e.uri), e.name, startMs)
         _ui.update { it.copy(queue = q, queueIndex = i) }
         player.play()
     }

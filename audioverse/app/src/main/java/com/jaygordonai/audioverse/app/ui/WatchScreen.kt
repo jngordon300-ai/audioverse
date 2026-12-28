@@ -91,16 +91,20 @@ fun VideoHub(s: PlayerUi, vm: VideoEditorViewModel, iptv: IptvViewModel, onImmer
                 if (tvFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
+    val ring = androidx.lifecycle.viewmodel.compose.viewModel<com.jaygordonai.audioverse.app.ringside.RingsideViewModel>()
+    // Ringside looks at the names of the videos you've already connected; it never opens or changes the files.
+    LaunchedEffect(s.serverVideos, s.folderVideos) {
+        ring.setLibrary(s.serverVideos.map { com.jaygordonai.audioverse.app.ringside.RsSource(it.uri.toString(), it.name, "Home server") } + s.folderVideos.map { com.jaygordonai.audioverse.app.ringside.RsSource(it.uri.toString(), it.name, it.folder) })
+    }
     Column(Modifier.fillMaxSize()) {
         if (!tvFull) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
             ChipRow(listOf("WATCH" to "Watch", "TV" to "TV", "RINGSIDE" to "Ringside", "EDIT" to "Edit"), mode) { mode = it }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (mode) {
-                "WATCH" -> WatchScreen(s, vm, onImmersive, onEdit = { mode = "EDIT" }, onAddFolder = onAddFolder)
+                "WATCH" -> WatchScreen(s, vm, onImmersive, onEdit = { mode = "EDIT" }, onAddFolder = onAddFolder, ring = ring, onRingside = { vm.player.pause(); mode = "RINGSIDE" })
                 "TV" -> IptvScreen(iptv, full = tvFull, onFullscreen = { tvFull = it })
-                "RINGSIDE" -> RingsideScreen(s, androidx.lifecycle.viewmodel.compose.viewModel<com.jaygordonai.audioverse.app.ringside.RingsideViewModel>(),
-                    onPlay = { vm.playQueue(listOf(it), 0); mode = "WATCH" })
+                "RINGSIDE" -> RingsideScreen(s, ring, onPlay = { list, i, at -> vm.playQueue(list, i, at); mode = "WATCH" })
                 else -> VideoScreen(vm)
             }
         }
@@ -109,7 +113,7 @@ fun VideoHub(s: PlayerUi, vm: VideoEditorViewModel, iptv: IptvViewModel, onImmer
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boolean) -> Unit, onEdit: () -> Unit, onAddFolder: (android.net.Uri) -> Unit) {
+private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boolean) -> Unit, onEdit: () -> Unit, onAddFolder: (android.net.Uri) -> Unit, ring: com.jaygordonai.audioverse.app.ringside.RingsideViewModel, onRingside: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
     val v by vm.ui.collectAsStateWithLifecycle()
@@ -208,6 +212,7 @@ private fun WatchScreen(s: PlayerUi, vm: VideoEditorViewModel, onImmersive: (Boo
                         TextButton(onClick = { vm.seekBy(10_000) }) { Text("+10s", color = AV.Amber, fontSize = 13.sp) }
                         TextButton(onClick = { pickSub.launch(arrayOf("application/x-subrip", "text/vtt", "text/x-ssa", "text/plain", "application/octet-stream")) }) { Text("Subtitles", color = AV.Amber, fontSize = 13.sp) }
                     }
+                    RingsideStrip(ring, v.uri.toString(), v.title, vm, onRingside)
                     if (v.queue.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "Up next ${v.queueIndex + 1} of ${v.queue.size}" + (v.queue.getOrNull(v.queueIndex + 1)?.let { " · ${it.name}" } ?: ""),

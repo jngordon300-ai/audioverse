@@ -140,7 +140,7 @@ input.vr{writing-mode:vertical-lr;direction:rtl;width:28px;flex:1;margin:0;accen
     <button data-tab="ringside">Ringside</button>
     <button data-tab="books">Books</button>
     <button data-tab="files">Files</button>
-    <div class="foot">Browser edition · v0.25.0 TV<br>Local files stay on device.</div>
+    <div class="foot">Browser edition · v0.26.0 Ringside matches<br>Local files stay on device.</div>
   </nav>
   <main id="main"></main>
   <footer>
@@ -1568,23 +1568,27 @@ const wpV=()=>$("#watchVideo");
 const wpMsg=s=>{WP.note=s;const el=$("#wpNote");if(el)el.textContent=s;};
 const wpTime=t=>{if(!Number.isFinite(t))return "LIVE";const sec=Math.max(0,Math.floor(t));return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,"0")).join(":");};
 const wpKey=f=>f.name+"|"+f.size+"|"+f.lastModified;
-function wpSavePosition(){const v=wpV();if(WP.file&&v&&Number.isFinite(v.duration)&&v.currentTime>0&&!WP.exporting){WP.recent[wpKey(WP.file)]=Math.floor(v.currentTime);const entries=Object.entries(WP.recent).slice(-100);WP.recent=Object.fromEntries(entries);store.set("av.watch.positions",WP.recent);}}
+/** Where a file was left: { pos, dur, done }, in seconds. Before 0.26.0 only the position was saved, as a number. */
+const wpPlace=f=>{const r=WP.recent[wpKey(f)];return typeof r==="number"?{pos:r,dur:0,done:false}:Array.isArray(r)?{pos:Number(r[0])||0,dur:Number(r[1])||0,done:r[2]===1}:null;};
+function wpSavePosition(){const v=wpV();if(WP.file&&v&&Number.isFinite(v.duration)&&v.currentTime>5&&!WP.exporting){const k=wpKey(WP.file),end=v.currentTime>v.duration-Math.min(10,v.duration*.05),was=wpPlace(WP.file)?.done;
+  delete WP.recent[k];WP.recent[k]=[end?0:Math.floor(v.currentTime),Math.floor(v.duration),end||was?1:0];const entries=Object.entries(WP.recent).slice(-1000);WP.recent=Object.fromEntries(entries);store.set("av.watch.positions",WP.recent);}}
 function wpClose(){
   wpSavePosition();wpCancelClip();WP.serial++;const v=wpV();if(v){v.pause();v.removeAttribute("src");v.load();}
   if(WP.hls){WP.hls.destroy();WP.hls=null;}if(vidUrl){URL.revokeObjectURL(vidUrl);vidUrl=null;}WP.file=null;WP.source=null;WP.track=null;WP.sub=[];WP.offset=0;WP.duration=WP.start=WP.end=0;S.watch.video=null;S.watch.note="";S.watch.bad=false;
 }
 function wpBind(v,serial){
   v.controls=true;v.playbackRate=WP.rate;v.style.objectFit=WP.fit;v.loop=WP.loop;v.volume=Number(store.get("av.watch.volume",.9));
-  v.onloadedmetadata=()=>{if(serial!==WP.serial)return;WP.duration=Number.isFinite(v.duration)?v.duration:0;WP.start=0;WP.end=WP.duration;const saved=WP.file?WP.recent[wpKey(WP.file)]:0;if(saved>0&&saved<v.duration-5)v.currentTime=saved;wpUpdate();};
+  v.onloadedmetadata=()=>{if(serial!==WP.serial)return;WP.duration=Number.isFinite(v.duration)?v.duration:0;WP.start=0;WP.end=WP.duration;const saved=WP.startAt??(WP.file?wpPlace(WP.file)?.pos:0);WP.startAt=null;if(saved>0&&saved<v.duration-5)v.currentTime=saved;wpUpdate();};
   v.ontimeupdate=()=>{if(serial!==WP.serial)return;wpUpdate();if(Math.abs(v.currentTime-(WP.lastSaved||0))>=10){WP.lastSaved=v.currentTime;wpSavePosition();}};
   v.onpause=()=>{if(serial===WP.serial)wpSavePosition();};v.onvolumechange=()=>store.set("av.watch.volume",v.volume);
   v.onplay=()=>pauseOthers("watch");v.onended=()=>{wpSavePosition();wpUpdate();};
   v.onerror=()=>{if(serial!==WP.serial)return;S.watch.bad=true;wpMsg("This browser could not decode the source. Use the local FFmpeg engine to convert a local video to MP4.");};
   v.onloadeddata=()=>{if(serial!==WP.serial)return;wpUpdate();};
 }
-async function wpOpenFile(file){
+/** startAt plays from an exact second (0 = the beginning); without it the file continues where it was left. */
+async function wpOpenFile(file,startAt=null){
   if(!file)return;wpClose();pauseOthers("watch");S.watch.yt=null;S.watch.ytv=null;
-  WP.file=file;WP.source="file";WP.mode="player";WP.note="";WP.lastSaved=0;S.watch.video={name:file.name};const serial=WP.serial;
+  WP.file=file;WP.startAt=startAt;WP.source="file";WP.mode="player";WP.note="";WP.lastSaved=0;S.watch.video={name:file.name};const serial=WP.serial;
   render();const v=wpV();wpBind(v,serial);
   const blob=/\.mkv$/i.test(file.name)&&!file.type?new Blob([file],{type:"video/x-matroska"}):file;
   v.src=vidUrl=URL.createObjectURL(blob);v.play().catch(()=>wpMsg("Press Play to start, or convert if the codec is unsupported."));
@@ -1691,7 +1695,8 @@ function wpView(){
   <div id="wpDrop" class="card wp-drop" ${WP.mode==="music"?"hidden":""}><b>Open or drop a video here</b><span class="mut"> MP4, MKV, WebM, MOV, AVI and more · codec support varies</span><div class="row" style="margin-top:8px"><input id="wpURL" class="grow" type="text" placeholder="Video, HLS or YouTube link (public)"><button data-act="wpurl">Play URL</button></div></div>
   ${yt?`<div id="ytSlot" data-src="https://www.youtube-nocookie.com/embed/videoseries?list=${list}&amp;rel=0"></div><div class="row"><b class="grow">${esc(yt.name)}</b><button data-act="ytopen">Open on YouTube ↗</button><button data-act="ytclose">Close</button></div>`:""}
   ${S.watch.ytv&&WP.mode!=="music"?`<div id="ytSlot" data-src="${esc(S.watch.ytv.src)}"></div><div class="row"><b class="grow">${esc(S.watch.ytv.name)}</b><span class="mut">Plays in YouTube's player · if the owner blocks embedding, use Open on YouTube</span><button data-act="ytvopen">Open on YouTube ↗</button><button data-act="ytvclose">Close</button></div>`:""}
-  <div class="wp-player" style="${S.watch.video?"":"display:none"}"><div id="watchSlot"></div><div class="row"><b class="grow">${esc(S.watch.video?.name||"")}</b><span class="mut" id="wpInfo"></span><button data-act="wpclose">Close</button></div>
+  <div class="wp-player" style="${S.watch.video?"":"display:none"}"><div id="watchSlot"></div><div class="row"><b style="flex:1 1 240px;min-width:0;overflow-wrap:anywhere">${esc(S.watch.video?.name||"")}</b><span class="mut" id="wpInfo"></span><button data-act="wpclose">Close</button></div>
+  <div id="rsStrip">${typeof rsStrip==="function"?rsStrip():""}</div>
   <div class="row wp-tools"><button data-act="wpseek" data-k="-10">−10s</button><button data-act="wpseek" data-k="10">+10s</button><label>Speed <select id="wpRate">${[.25,.5,.75,1,1.25,1.5,2,3].map(x=>`<option value="${x}" ${WP.rate===x?"selected":""}>${x}×</option>`).join("")}</select></label><label>Fit <select id="wpFit">${["contain","cover","fill"].map(x=>`<option ${WP.fit===x?"selected":""}>${x}</option>`).join("")}</select></label><label><input type="checkbox" id="wpLoop" ${WP.loop?"checked":""}>Loop</label><button data-act="wpfull">Fullscreen</button><button data-act="wppip">PiP</button><button data-act="wpcast">Remote playback</button><button data-act="wpsnap">Snapshot</button></div>
   <div class="row wp-tools"><button data-act="wpsub">Load SRT / VTT</button><label>Subtitle delay (sec) <input type="number" id="wpOffset" step=".25" value="${WP.offset}"></label><button data-act="wpoff">Remove subtitles</button><button data-act="wptracks">Audio / subtitle tracks</button></div>
   <div class="mut" id="wpCodec">${esc(S.watch.note||"")}</div></div>

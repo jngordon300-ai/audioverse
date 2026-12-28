@@ -58,7 +58,11 @@ data class RsUser(
     /** Video ID → people IDs, confirmed by hand. */
     val participants: Map<String, Set<String>> = emptyMap(),
     /** Video ID → extra source links for the same match. */
-    val sources: Map<String, List<String>> = emptyMap()
+    val sources: Map<String, List<String>> = emptyMap(),
+    /** Your video files by [RsMatches.key]: who's in them, and bookmarks. */
+    val files: Map<String, RsFile> = emptyMap(),
+    /** Person ID → other names they've wrestled under, as they appear in your file names. */
+    val aka: Map<String, List<String>> = emptyMap()
 )
 
 enum class RsCoverage(val label: String) { FULL("Full match"), EDIT("Edit"), CLIP("Clip"), UNKNOWN("Coverage unknown") }
@@ -199,7 +203,8 @@ object Ringside {
         favorites = a.favorites + b.favorites, shortlist = a.shortlist + b.shortlist, notes = b.notes + a.notes,
         media = union(a.media, b.media) { x, y -> (x + y).distinctBy { it.uri } },
         participants = union(a.participants, b.participants) { x, y -> x + y },
-        sources = union(a.sources, b.sources) { x, y -> (x + y).distinct() }
+        sources = union(a.sources, b.sources) { x, y -> (x + y).distinct() },
+        files = RsMatches.merge(a.files, b.files), aka = union(a.aka, b.aka) { x, y -> (x + y).distinctBy(::fold) }
     )
     private fun <V> union(a: Map<String, V>, b: Map<String, V>, f: (V, V) -> V): Map<String, V> =
         (a.keys + b.keys).associateWith { k -> val x = a[k]; val y = b[k]; if (x != null && y != null) f(x, y) else (x ?: y)!! }
@@ -221,7 +226,7 @@ object Ringside {
         favorites = a.favorites - b.favorites, shortlist = a.shortlist - b.shortlist, notes = a.notes.filter { (k, v) -> b.notes[k] != v },
         media = a.media.mapValues { (k, l) -> val gone = b.media[k].orEmpty().map { it.uri }.toSet(); l.filterNot { it.uri in gone } }.filterValues { it.isNotEmpty() },
         participants = minus(a.participants, b.participants).mapValues { it.value.toSet() },
-        sources = minus(a.sources, b.sources)
+        sources = minus(a.sources, b.sources), files = RsMatches.minus(a.files, b.files), aka = minus(a.aka, b.aka)
     )
 
     /** The copy kept for Undo: the archive before the import, and exactly which of your additions the import brought. */
@@ -332,8 +337,8 @@ object Ringside {
         listOf("YouTube" to "https://www.youtube.com/results?search_query=$q", "Dailymotion" to "https://www.dailymotion.com/search/$q/videos", "Rumble" to "https://rumble.com/search/video?q=$q")
     }
 
-    /** Only references with no login in them are stored. */
-    fun mediaOk(uri: String): Boolean = uri.startsWith("content://") || Regex("jellyfin://video/[A-Za-z0-9-]{1,64}").matches(uri)
+    /** Only references with no login in them are stored. "file-name:" is a link made in the browser edition: any copy with that name. */
+    fun mediaOk(uri: String): Boolean = uri.startsWith("content://") || uri.startsWith("file-name:") || Regex("jellyfin://video/[A-Za-z0-9-]{1,64}").matches(uri)
 
     // ---------------- your additions as JSON ----------------
 
@@ -343,6 +348,9 @@ object Ringside {
         .put("media", JSONObject().also { o -> u.media.forEach { (k, l) -> o.put(k, JSONArray().also { a -> l.forEach { a.put(JSONObject().put("uri", it.uri).put("name", it.name)) } }) } })
         .put("participants", JSONObject().also { o -> u.participants.forEach { (k, l) -> o.put(k, JSONArray(l.toList())) } })
         .put("sources", JSONObject().also { o -> u.sources.forEach { (k, l) -> o.put(k, JSONArray(l)) } })
+        .put("aka", JSONObject().also { o -> u.aka.forEach { (k, l) -> o.put(k, JSONArray(l)) } })
+        .put("files", JSONArray().also { a -> u.files.values.forEach { f -> a.put(JSONObject().put("name", f.name).put("people", JSONArray(f.people.toList())).put("not", JSONArray(f.not.toList()))
+            .put("marks", JSONArray().also { m -> f.marks.forEach { m.put(JSONObject().put("ms", it.ms).put("label", it.label)) } })) } })
 
     fun userFrom(o: JSONObject): RsUser {
         fun strings(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.opt(it) as? String }
@@ -355,8 +363,26 @@ object Ringside {
             media = map("media") { m, k -> m.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }
                 .filter { mediaOk(it.optString("uri")) }.map { RsMedia(it.optString("uri"), it.optString("name")) } }?.ifEmpty { null } },
             participants = map("participants") { m, k -> strings(m.optJSONArray(k)).filter(PERSON_ID::matches).toSet().ifEmpty { null } },
-            sources = map("sources") { m, k -> strings(m.optJSONArray(k)).mapNotNull(::safeLink).ifEmpty { null } }
+            sources = map("sources") { m, k -> strings(m.optJSONArray(k)).mapNotNull(::safeLink).ifEmpty { null } },
+            aka = map("aka") { m, k -> if (!PERSON_ID.matches(k)) null else strings(m.optJSONArray(k)).mapNotNull(::otherName).distinctBy(::fold).take(20).ifEmpty { null } },
+            files = files(o.optJSONArray("files"), ::strings)
         )
+    }
+
+    /** A tidy "other name", or null if there's nothing to match on. */
+    fun otherName(s: String): String? = s.replace(Regex("\\s+"), " ").trim().take(80).takeIf { n -> n.count { it.isLetterOrDigit() } > 2 }
+
+    /** File records are keyed again from their names, so a hand-edited file can't smuggle in a wrong key. */
+    private fun files(a: JSONArray?, strings: (JSONArray?) -> List<String>): Map<String, RsFile> {
+        val out = LinkedHashMap<String, RsFile>()
+        if (a != null) for (i in 0 until minOf(a.length(), MAX_RECORDS)) {
+            val r = a.optJSONObject(i) ?: continue; val name = (r.opt("name") as? String)?.take(400).orEmpty(); val k = RsMatches.key(name); if (k.isEmpty()) continue
+            val m = r.optJSONArray("marks"); val people = strings(r.optJSONArray("people")).filter(PERSON_ID::matches).toSet()
+            val f = RsFile(name, people, strings(r.optJSONArray("not")).filter(PERSON_ID::matches).toSet() - people,
+                RsMatches.marks(if (m == null) emptyList() else (0 until minOf(m.length(), 2000)).mapNotNull { m.optJSONObject(it) }.filter { it.opt("ms") is Number }.map { RsMark(it.getLong("ms"), it.optString("label")) }))
+            if (!f.isEmpty) out[k] = out[k]?.let { RsMatches.merge(mapOf(k to it), mapOf(k to f)).getValue(k) } ?: f
+        }
+        return out
     }
 
     /** ALL is everything. PEOPLE is your favorites and FOOTAGE your shortlist, each with only the notes and links on those records. */
@@ -364,9 +390,11 @@ object Ringside {
         val (cat, usr) = when (part) {
             RsPart.ALL -> c to u
             RsPart.PEOPLE -> RsCatalog(c.root, c.people.filter { it.id in u.favorites }, emptyList()) to
-                RsUser(favorites = u.favorites, notes = u.notes.filterKeys { it in u.favorites })
+                RsUser(favorites = u.favorites, notes = u.notes.filterKeys { it in u.favorites }, aka = u.aka.filterKeys { it in u.favorites },
+                    files = u.files.filterValues { f -> f.people.any { it in u.favorites } }.mapValues { (_, f) -> f.copy(people = f.people.intersect(u.favorites), not = emptySet()) })
             RsPart.FOOTAGE -> RsCatalog(c.root, emptyList(), c.videos.filter { it.id in u.shortlist }) to u.shortlist.let { s ->
-                RsUser(shortlist = s, notes = u.notes.filterKeys { it in s }, media = u.media.filterKeys { it in s }, participants = u.participants.filterKeys { it in s }, sources = u.sources.filterKeys { it in s }) }
+                RsUser(shortlist = s, notes = u.notes.filterKeys { it in s }, media = u.media.filterKeys { it in s }, participants = u.participants.filterKeys { it in s }, sources = u.sources.filterKeys { it in s },
+                    files = s.flatMap { u.media[it].orEmpty() }.map { RsMatches.key(it.name) }.toSet().let { k -> u.files.filterKeys { it in k } }) }
         }
         return JSONObject().put("format", EXPORT_FORMAT).put("formatVersion", 1).put("part", part.key).put("catalog", cat.toJson()).put("user", userJson(usr)).toString(2)
     }

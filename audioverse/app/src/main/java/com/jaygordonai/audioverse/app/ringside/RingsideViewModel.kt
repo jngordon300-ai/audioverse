@@ -6,6 +6,8 @@ import android.util.AtomicFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -17,7 +19,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-enum class RsTab(val label: String) { PEOPLE("People"), FOOTAGE("Footage"), SHORTLIST("Shortlist") }
+enum class RsTab(val label: String) { PEOPLE("People"), FOOTAGE("Footage"), SHORTLIST("Shortlist"), MATCHES("Matches") }
 
 data class RingsideUi(
     val loading: Boolean = true,
@@ -25,8 +27,14 @@ data class RingsideUi(
     val user: RsUser = RsUser(),
     val tab: RsTab = RsTab.PEOPLE,
     val filters: Map<RsTab, RsFilter> = emptyMap(),
-    /** ID of the open record (P… or V…). */
+    /** The open record: a person (P…), a video lead (V…) or one of your files (F: and its key). */
     val open: String? = null,
+    /** What was open before it, so Back returns there. */
+    val trail: List<String> = emptyList(),
+    /** Your own videos, and the names found in their file names. */
+    val library: List<RsItem> = emptyList(),
+    val hits: Map<String, List<RsHit>> = emptyMap(),
+    val show: RsShow = RsShow.LINKED,
     val pending: RsImport? = null,
     val diff: RsDiff? = null,
     val canUndo: Boolean = false,
@@ -34,7 +42,11 @@ data class RingsideUi(
 ) {
     /** The open tab's own search and filters. */
     val filter: RsFilter get() = filters[tab] ?: RsFilter()
+
+    fun opened(id: String?): RingsideUi = when (id) { null, open -> this; else -> copy(open = id, trail = (trail + listOfNotNull(open)).takeLast(30)) }
+    fun back(): RingsideUi = copy(open = trail.lastOrNull(), trail = trail.dropLast(1))
 }
+const val RS_FILE = "F:"
 
 /**
  * Catalog and personal additions live together in one app-private file, replaced atomically:
@@ -52,6 +64,7 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { load() }
             _ui.update { it.copy(loading = false, catalog = r.first, user = r.second, canUndo = before.baseFile.exists(), message = r.third) }
+            rematch()
         }
     }
 
@@ -91,9 +104,13 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- browsing ----------------
 
-    fun setTab(t: RsTab) = _ui.update { s -> if (s.tab == t) s else s.copy(tab = t, open = null) }
+    fun setTab(t: RsTab) = _ui.update { s -> if (s.tab == t) s else s.copy(tab = t, open = null, trail = emptyList()) }
+    fun setShow(x: RsShow) = _ui.update { it.copy(show = x) }
     fun setFilter(f: RsFilter) = _ui.update { it.copy(filters = it.filters + (it.tab to f)) }
-    fun open(id: String?) = _ui.update { it.copy(open = id) }
+    fun open(id: String) = _ui.update { it.opened(id) }
+    fun back() = _ui.update { it.back() }
+    /** Opens a match's page from outside Ringside. */
+    fun showMatch(key: String) = _ui.update { if (it.open == RS_FILE + key) it else it.copy(tab = RsTab.MATCHES, open = RS_FILE + key, trail = emptyList()) }
     fun clearMessage() = _ui.update { it.copy(message = null) }
 
     // ---------------- your additions ----------------
@@ -123,6 +140,40 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
         u.copy(sources = if (n.isEmpty()) u.sources - video else u.sources + (video to n))
     }
 
+    // ---------------- your matches ----------------
+
+    private var sources: List<RsSource> = emptyList()
+    private var matching: Job? = null
+
+    /** The videos this device can see now: picked folders and the home server. Only their names are looked at. */
+    fun setLibrary(files: List<RsSource>) { if (files != sources) { sources = files; rematch() } }
+
+    private fun rematch() {
+        matching?.cancel()
+        matching = viewModelScope.launch {
+            val s = _ui.value; val files = sources
+            val (lib, hits) = withContext(Dispatchers.Default) {
+                val lib = RsMatches.library(files); val n = RsMatches.Names(s.catalog, s.user.aka)
+                lib to HashMap<String, List<RsHit>>().also { m -> lib.forEach { i -> ensureActive(); RsMatches.hits(i.name, n).let { if (it.isNotEmpty()) m[i.key] = it } } }
+            }
+            _ui.update { it.copy(library = lib, hits = hits) }
+        }
+    }
+
+    fun linkPeople(files: List<String>, person: String) = edit { u -> files.fold(u) { a, f -> RsMatches.link(a, f, person) } }
+    fun unlinkPerson(file: String, person: String) = edit { RsMatches.unlink(it, file, person) }
+    fun notInMatch(file: String, person: String) = edit { RsMatches.notIn(it, file, person) }
+    fun addMark(file: String, m: RsMark) = edit { RsMatches.mark(it, file, m) }
+    fun renameMark(file: String, m: RsMark, label: String) = edit { RsMatches.rename(it, file, m, label) }
+    fun removeMark(file: String, m: RsMark) = edit { RsMatches.unmark(it, file, m) }
+    fun addName(person: String, name: String): Boolean {
+        val n = Ringside.otherName(name) ?: return false
+        edit { u -> u.copy(aka = u.aka + (person to (u.aka[person].orEmpty() + n).distinctBy(Ringside::fold).take(20))) }; rematch(); return true
+    }
+    fun removeName(person: String, name: String) {
+        edit { u -> val n = u.aka[person].orEmpty() - name; u.copy(aka = if (n.isEmpty()) u.aka - person else u.aka + (person to n)) }; rematch()
+    }
+
     // ---------------- import, undo, export ----------------
 
     fun pickImport(uri: Uri) = viewModelScope.launch {
@@ -149,6 +200,7 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
             if (ok) "Imported. Undo is under Import / export." else "Nothing was changed: couldn't save the import."
         }
         _ui.update { it.copy(pending = null, diff = null, message = msg) }
+        rematch()
     }
     /** Takes the last import back. Anything you added or changed since then stays: see [Ringside.undo]. */
     fun undoImport() = viewModelScope.launch {
@@ -157,10 +209,11 @@ class RingsideViewModel(app: Application) : AndroidViewModel(app) {
                 val text = before.readFully().toString(Charsets.UTF_8)
                 val (c, u) = Ringside.undo(text, _ui.value.user)!!
                 write(main, Ringside.export(c.orStub(), u)); before.delete()
-                _ui.update { it.copy(catalog = c, user = Ringside.undo(text, it.user)!!.second, open = null, canUndo = false) }
+                _ui.update { it.copy(catalog = c, user = Ringside.undo(text, it.user)!!.second, open = null, trail = emptyList(), canUndo = false) }
                 true
             } catch (e: Exception) { false }
         } }
+        rematch()
         _ui.update { it.copy(message = if (ok) "The last import was undone. Your own notes, favorites and links were kept." else "Couldn't undo the import.") }
     }
     /** A valid empty catalog, so an "everything before the first import" copy can be read back. */

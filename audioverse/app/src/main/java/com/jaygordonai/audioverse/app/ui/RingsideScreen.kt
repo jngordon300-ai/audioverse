@@ -59,16 +59,20 @@ import com.jaygordonai.audioverse.app.player.PlayerUi
 import com.jaygordonai.audioverse.app.ringside.Ringside
 import com.jaygordonai.audioverse.app.ringside.RingsideUi
 import com.jaygordonai.audioverse.app.ringside.RingsideViewModel
+import com.jaygordonai.audioverse.app.ringside.RS_FILE
 import com.jaygordonai.audioverse.app.ringside.RsCoverage
 import com.jaygordonai.audioverse.app.ringside.RsFilter
 import com.jaygordonai.audioverse.app.ringside.RsImport
+import com.jaygordonai.audioverse.app.ringside.RsMatches
 import com.jaygordonai.audioverse.app.ringside.RsMedia
 import com.jaygordonai.audioverse.app.ringside.RsPart
 import com.jaygordonai.audioverse.app.ringside.RsPerson
+import com.jaygordonai.audioverse.app.ringside.RsRow
 import com.jaygordonai.audioverse.app.ringside.RsTab
 import com.jaygordonai.audioverse.app.ringside.RsVideo
 import com.jaygordonai.audioverse.app.theme.AV
 import com.jaygordonai.audioverse.app.video.VideoEntry
+import com.jaygordonai.audioverse.app.video.WatchResume
 
 /** A clear outline on the focused item, so a TV remote always shows where you are. */
 internal fun Modifier.tvFocus(): Modifier = composed {
@@ -78,18 +82,26 @@ internal fun Modifier.tvFocus(): Modifier = composed {
 
 /** Video › Ringside: an offline archive of people and footage leads. Links open outside the app; nothing downloads. */
 @Composable
-fun RingsideScreen(s: PlayerUi, vm: RingsideViewModel, onPlay: (VideoEntry) -> Unit) {
+fun RingsideScreen(s: PlayerUi, vm: RingsideViewModel, onPlay: PlayList) {
     val r by vm.ui.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     // Coming back from a record puts the remote's focus on the row you opened.
     var lastOpened by remember { mutableStateOf<String?>(null) }
-    BackHandler(enabled = r.open != null) { vm.open(null) }
+    BackHandler(enabled = r.open != null) { vm.back() }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { WatchResume.load(context) }
+    // Everything about your own files, worked out once per change.
+    val rows = remember(r.library, r.hits, r.user) { RsMatches.rows(r.library, r.hits, r.user) }
+    val names = remember(r.catalog) { r.catalog.people.associate { it.id to it.name } }
+    val who = { id: String -> names[id] ?: id }
+    val match = r.open?.takeIf { it.startsWith(RS_FILE) }?.removePrefix(RS_FILE)?.let { k -> rows.firstOrNull { it.key == k } }
     val person = r.catalog.people.firstOrNull { it.id == r.open }
     val video = r.catalog.videos.firstOrNull { it.id == r.open }
     when {
-        person != null -> PersonDetail(r, vm, person)
-        video != null -> VideoDetail(s, r, vm, video, onPlay)
-        else -> RingsideList(r, vm, listState, lastOpened, onOpen = { lastOpened = it; vm.open(it) })
+        person != null -> PersonDetail(r, rows, who, vm, person, onPlay)
+        video != null -> VideoDetail(s, r, rows, vm, video, onPlay)
+        match != null -> MatchDetail(s, r, vm, match, who, onPlay)
+        else -> RingsideList(r, rows, who, vm, listState, lastOpened, onPlay, onOpen = { lastOpened = it; vm.open(it) })
     }
     ImportDialog(r, vm)
     r.message?.let { m ->
@@ -98,7 +110,7 @@ fun RingsideScreen(s: PlayerUi, vm: RingsideViewModel, onPlay: (VideoEntry) -> U
 }
 
 @Composable
-private fun RingsideList(r: RingsideUi, vm: RingsideViewModel, listState: LazyListState, lastOpened: String?, onOpen: (String) -> Unit) {
+private fun RingsideList(r: RingsideUi, rows: List<RsRow>, who: (String) -> String, vm: RingsideViewModel, listState: LazyListState, lastOpened: String?, onPlay: PlayList, onOpen: (String) -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::pickImport) }
     var menu by remember { mutableStateOf(false) }
     // Saved, because Android may restart the app while the file picker is open.
@@ -109,7 +121,10 @@ private fun RingsideList(r: RingsideUi, vm: RingsideViewModel, listState: LazyLi
     val focus = remember { FocusRequester() }
     val f = r.filter
     val people = remember(r.catalog, r.user, f, r.tab) { if (r.tab == RsTab.PEOPLE) Ringside.people(r.catalog, r.user, f) else emptyList() }
-    val videos = remember(r.catalog, r.user, f, r.tab) { if (r.tab != RsTab.PEOPLE) Ringside.videos(r.catalog, r.user, f, r.tab == RsTab.SHORTLIST) else emptyList() }
+    val videos = remember(r.catalog, r.user, f, r.tab) { if (r.tab == RsTab.FOOTAGE || r.tab == RsTab.SHORTLIST) Ringside.videos(r.catalog, r.user, f, r.tab == RsTab.SHORTLIST) else emptyList() }
+    val places by WatchResume.all.collectAsStateWithLifecycle()
+    var review by remember { mutableStateOf<String?>(null) }
+    review?.let { ReviewDialog(r, rows, it, who, vm) { review = null } }
     LaunchedEffect(Unit) { if (lastOpened != null) try { focus.requestFocus() } catch (_: IllegalStateException) { } }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -146,10 +161,11 @@ private fun RingsideList(r: RingsideUi, vm: RingsideViewModel, listState: LazyLi
         item(key = "search") {
             OutlinedTextField(
                 value = f.query, onValueChange = { vm.setFilter(f.copy(query = it.take(80))) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(if (r.tab == RsTab.PEOPLE) "Name, alias or ID" else "Match, show or ID") },
+                placeholder = { Text(if (r.tab == RsTab.PEOPLE) "Name, alias or ID" else if (r.tab == RsTab.MATCHES) "Title, person or bookmark" else "Match, show or ID") },
                 trailingIcon = { if (f.query.isNotEmpty()) TextButton(onClick = { vm.setFilter(f.copy(query = "")) }) { Text("Clear", color = AV.Amber, fontSize = 12.sp) } }
             )
         }
+        if (r.tab == RsTab.MATCHES) { matchItems(r, rows, places, lastOpened, focus, who, vm, onPlay, { review = it }, onOpen); item { Spacer(Modifier.height(16.dp)) }; return@LazyColumn }
         item(key = "filters") { Filters(r, vm) }
         item(key = "count") {
             Text(if (r.tab == RsTab.PEOPLE) "${people.size} shown" else "${videos.size} shown · sizes are estimates", color = AV.TextMuted, fontSize = 12.sp)
@@ -216,7 +232,7 @@ private fun RsRow(id: String, title: String, sub: String, on: Boolean, onMark: S
 // ---------------------------------------------------------------- One record
 
 @Composable
-private fun DetailFrame(id: String, title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun DetailFrame(id: String, title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     val back = remember { FocusRequester() }
     LaunchedEffect(id) { try { back.requestFocus() } catch (_: IllegalStateException) { } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -228,12 +244,12 @@ private fun DetailFrame(id: String, title: String, onBack: () -> Unit, content: 
 }
 
 @Composable
-private fun Fact(label: String, value: String) {
+internal fun Fact(label: String, value: String) {
     if (value.isNotBlank()) Row { Text("$label  ", color = AV.TextMuted, fontSize = 13.sp); Text(value, color = AV.Text, fontSize = 13.sp) }
 }
 
 @Composable
-private fun Head(t: String) = Text(t, color = AV.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+internal fun Head(t: String) = Text(t, color = AV.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -254,17 +270,18 @@ private fun NoteBox(r: RingsideUi, vm: RingsideViewModel, id: String) {
 }
 
 @Composable
-private fun PersonDetail(r: RingsideUi, vm: RingsideViewModel, p: RsPerson) = DetailFrame(p.id, p.name, { vm.open(null) }) {
+private fun PersonDetail(r: RingsideUi, rows: List<RsRow>, who: (String) -> String, vm: RingsideViewModel, p: RsPerson, onPlay: PlayList) = DetailFrame(p.id, p.name, vm::back) {
     Fact("ID", p.id); Fact("Also known as", p.aliases.joinToString(", "))
     Fact("Group", p.group); Fact("List", p.list); Fact("Collection", p.collection); Fact("Catalog note", p.note)
     Text("Groups, lists and collections are editorial choices, not verified facts about a person.", color = AV.TextMuted, fontSize = 12.sp)
     val fav = p.id in r.user.favorites
     Button(onClick = { vm.toggleFavorite(p.id) }, modifier = Modifier.tvFocus()) { Text(if (fav) "★ Favorite" else "☆ Add to favorites") }
+    PersonMatches(r, rows, p, who, vm, onPlay)
     if (Ringside.safeLink(p.reference) != null) { Head("Source"); LinkRow(listOf("Source" to p.reference)) }
     (listOf(p.name) + p.aliases).distinct().forEach { n -> Head("Search for “$n”"); LinkRow(Ringside.searchLinks(n)) }
     val matches = r.catalog.videos.filter { p.id in r.user.participants[it.id].orEmpty() }
     if (matches.isNotEmpty()) {
-        Head("Matches you've confirmed")
+        Head("Video leads you've confirmed")
         matches.forEach { v -> TextButton(onClick = { vm.open(v.id) }, modifier = Modifier.tvFocus()) { Text(v.name, color = AV.Amber) } }
     }
     NoteBox(r, vm, p.id)
@@ -272,7 +289,7 @@ private fun PersonDetail(r: RingsideUi, vm: RingsideViewModel, p: RsPerson) = De
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VideoDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, v: RsVideo, onPlay: (VideoEntry) -> Unit) = DetailFrame(v.id, v.name, { vm.open(null) }) {
+private fun VideoDetail(s: PlayerUi, r: RingsideUi, rows: List<RsRow>, vm: RingsideViewModel, v: RsVideo, onPlay: PlayList) = DetailFrame(v.id, v.name, vm::back) {
     var addPeople by remember { mutableStateOf(false) }
     var addFile by remember { mutableStateOf(false) }
     var addLink by remember { mutableStateOf(false) }
@@ -285,13 +302,15 @@ private fun VideoDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, v: Rs
 
     Head("Watch")
     r.user.media[v.id].orEmpty().forEach { m ->
-        val server = m.uri.startsWith("jellyfin:")
-        val here = if (server) s.server.configured else s.folderVideos.any { it.uri.toString() == m.uri }
+        // By name, so a file that moved to another drive or to the server still plays.
+        val row = rows.firstOrNull { it.key == RsMatches.key(m.name) }
+        val play = row?.item?.copies?.let { c -> c.firstOrNull { it.uri == m.uri } ?: c.first() }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(enabled = here, onClick = { onPlay(VideoEntry(m.uri, m.name)) }, modifier = Modifier.weight(1f).tvFocus()) {
-                Text((if (here) "▶ " else "") + m.name + if (here) "" else if (server) " (sign in to your server first)" else " (folder or drive not connected)", color = if (here) AV.Amber else AV.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TextButton(enabled = play != null, onClick = { play?.let { onPlay(listOf(VideoEntry(it.uri, it.name)), 0, null) } }, modifier = Modifier.weight(1f).tvFocus()) {
+                Text((if (play != null) "▶ " else "") + RsMatches.parts(m.name).title + if (play != null) "" else if (m.uri.startsWith("jellyfin:")) " (sign in to your server first)" else " (folder or drive not connected)", color = if (play != null) AV.Amber else AV.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            SmallText("✕") { vm.removeMedia(v.id, m.uri) }
+            if (row != null) XText("⋯") { vm.open(RS_FILE + row.key) }
+            XText { vm.removeMedia(v.id, m.uri) }
         }
     }
     if (r.user.media[v.id].orEmpty().any { it.uri.startsWith("jellyfin:") } && s.server.error != null) Text("Home server: ${s.server.error}", color = AV.Warn, fontSize = 12.sp)
@@ -299,7 +318,7 @@ private fun VideoDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, v: Rs
     r.user.sources[v.id].orEmpty().forEach { u ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { LinkRow(listOf((Uri.parse(u).host ?: "Link") to u)) }
-            SmallText("✕") { vm.removeSource(v.id, u) }
+            XText { vm.removeSource(v.id, u) }
         }
     }
     FlowRow {
@@ -312,7 +331,7 @@ private fun VideoDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, v: Rs
     r.catalog.people.filter { it.id in ids }.forEach { p ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { vm.open(p.id) }, modifier = Modifier.weight(1f).tvFocus()) { Text(p.name, color = AV.Amber) }
-            SmallText("✕") { vm.toggleParticipant(v.id, p.id) }
+            XText { vm.toggleParticipant(v.id, p.id) }
         }
     }
     TextButton(onClick = { addPeople = true }, modifier = Modifier.tvFocus()) { Text(if (ids.isEmpty()) "Confirm who's in it" else "Edit people", color = AV.Amber) }
@@ -328,11 +347,11 @@ private fun VideoDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, v: Rs
     }
     if (addFile) {
         var q by remember { mutableStateOf("") }
-        val all = remember(s.serverVideos, s.folderVideos) { s.serverVideos.map { RsMedia(it.uri.toString(), it.name) to "Home server" } + s.folderVideos.map { RsMedia(it.uri.toString(), it.name) to it.folder } }
+        val all = remember(rows) { RsMatches.likelyFor(r.catalog, r.user, v, rows) }
         val words = Ringside.fold(q).split(' ').filter { it.isNotEmpty() }
-        val rows = all.filter { (m, _) -> val n = Ringside.fold(m.name); words.all { it in n } }.take(80)
-        ListDialog("Link a file you have", if (all.isEmpty()) "No videos found. Add a video folder in Watch, or connect your home server in Library." else "The file stays where it is; only a reference is saved.", q, { q = it }, { addFile = false }, rows, { it.first.uri }) { (m, where) ->
-            PickRow(m.name, where) { vm.addMedia(v.id, m); addFile = false }
+        val shown = all.filter { (m, _) -> val n = Ringside.fold(m.name); words.all { it in n } }.take(80)
+        ListDialog("Link a file you have", if (all.isEmpty()) "No videos found. Add a video folder in Watch, or connect your home server in Library." else "The file stays where it is; only its name and a reference are saved.", q, { q = it }, { addFile = false }, shown, { it.first.key }) { (m, likely) ->
+            PickRow(RsMatches.parts(m.name).title, listOf(if (likely) "Likely: same people, check the date" else "", RsMatches.parts(m.name).date, m.item!!.copies[0].where).filter { it.isNotBlank() }.joinToString(" · ")) { vm.addMedia(v.id, RsMedia(m.item!!.copies[0].uri, m.name)); addFile = false }
         }
     }
     if (addLink) {
@@ -345,7 +364,7 @@ private fun VideoDetail(s: PlayerUi, r: RingsideUi, vm: RingsideViewModel, v: Rs
 }
 
 @Composable
-private fun <T> ListDialog(title: String, intro: String, q: String, onQ: (String) -> Unit, onClose: () -> Unit, rows: List<T>, key: (T) -> Any, row: @Composable (T) -> Unit) {
+internal fun <T> ListDialog(title: String, intro: String, q: String, onQ: (String) -> Unit, onClose: () -> Unit, rows: List<T>, key: (T) -> Any, row: @Composable (T) -> Unit) {
     AlertDialog(onDismissRequest = onClose, title = { Text(title) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (intro.isNotEmpty()) Text(intro, color = AV.TextMuted, fontSize = 12.sp)
@@ -356,7 +375,7 @@ private fun <T> ListDialog(title: String, intro: String, q: String, onQ: (String
 }
 
 @Composable
-private fun PickRow(title: String, sub: String, onClick: () -> Unit) {
+internal fun PickRow(title: String, sub: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().tvFocus().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(8.dp)) {
         Text(title, color = AV.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (sub.isNotBlank()) Text(sub, color = AV.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
